@@ -1,3 +1,3 @@
-- Send photos to Violet: click Photo, paste with Ctrl+V, or drag images into the chat (up to 6 per message)
-- Big photos are shrunk automatically so they send fast, and they stay visible in your chat history
-- Send a photo with no text and Violet tells you what it sees
+- Project mode can now use up to 3 folders at once, or "Everything on this PC"
+- Everything mode keeps Windows (System32), installed programs, boot files and private folders (passwords, keys, browser data) off-limits. Claude Code itself blocks them, not just Violet
+- Changes still never happen without you: every file change needs your Apply click

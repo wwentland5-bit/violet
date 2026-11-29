@@ -1298,3 +1298,18 @@ body.dragging-widget .dash-grid { user-select: none; }
 .msg.user .msg-text:empty { display: none; }
 body.drop-photos .input-wrap { border-color: var(--accent); box-shadow: var(--glow); border-style: dashed; }
 body.drop-photos #input::placeholder { color: var(--accent); }
+
+/* Project mode: several folders or everything (v6.5) */
+.proj-card { display: flex; flex-direction: column; gap: 6px; }
+.proj-name { display: flex; align-items: center; gap: 8px; }
+.proj-name svg, .proj-folder-name svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; color: #4ade80; }
+.proj-folder { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 8px; }
+.proj-folder:hover { background: var(--surface); }
+.proj-folder-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+.proj-folder:not(.main) .proj-folder-name { cursor: pointer; }
+.proj-main-tag { font-style: normal; font-size: 10.5px; color: var(--muted); border: 1px solid var(--border); border-radius: 99px; padding: 0 6px; }
+.proj-x { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 5px; border-radius: 6px; opacity: 0.6; }
+.proj-x:hover, .proj-x:focus-visible { opacity: 1; color: var(--text); background: var(--surface-2); }
+.proj-all { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); padding: 4px 6px; cursor: pointer; }
+.proj-all input { accent-color: var(--accent); }
+.proj-note { font-size: 12px; line-height: 1.45; color: var(--muted); white-space: normal; }

@@ -112,12 +112,22 @@ class ClaudeBridge {
     const args = ['-p', '--output-format', 'stream-json', '--verbose'];
     if (this.supportsPartial) args.push('--include-partial-messages');
     if (this.isolateSettings) args.push('--setting-sources', 'project,local');
+    // Violet's guard rules: Claude can never read/list/search protected places
+    // (Windows, Program Files, password stores…), even in "Everything" mode.
+    if (this.guardFile && !/["%^&|<>]/.test(this.guardFile)) {
+      args.push('--settings', process.platform === 'win32' ? `"${this.guardFile}"` : this.guardFile);
+    }
     args.push('--disallowedTools', ALWAYS_BLOCKED);
     if (allowedTools.length) args.push('--allowedTools', allowedTools.join(','));
     // Extra folders Claude may READ (your project). Quoted for the Windows shell;
     // paths come from Violet's own folder picker, and quotes are rejected.
     for (const d of addDirs) {
-      if (typeof d === 'string' && d && !/["%^&|<>]/.test(d)) args.push('--add-dir', process.platform === 'win32' ? `"${d}"` : d);
+      if (typeof d === 'string' && d && !/["%^&|<>]/.test(d)) {
+        // A trailing backslash before the closing quote ("C:\") would be read as an
+        // escaped quote on Windows, so drive roots are passed as C:/ instead.
+        const dir = process.platform === 'win32' ? d.replace(/^([A-Za-z]):\\+$/, '$1:/').replace(/\\+$/, '') : d;
+        args.push('--add-dir', process.platform === 'win32' ? `"${dir}"` : dir);
+      }
     }
     if (model && /^[\w.\-[\]]+$/.test(model)) args.push('--model', model);
     if (this.sessionId && /^[\w-]+$/.test(this.sessionId)) args.push('--resume', this.sessionId);

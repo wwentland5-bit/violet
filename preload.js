@@ -117,6 +117,9 @@ contextBridge.exposeInMainWorld('violet', {
     info: () => ipcRenderer.invoke('projects:info'),
     open: (dir) => ipcRenderer.invoke('projects:open', dir),
     close: () => ipcRenderer.invoke('projects:close'),
+    remove: (dir) => ipcRenderer.invoke('projects:remove', dir),
+    makeMain: (dir) => ipcRenderer.invoke('projects:main', dir),
+    everything: (on) => ipcRenderer.invoke('projects:everything', on),
     openEditor: () => ipcRenderer.invoke('ide:open'),
     onChanged: (cb) => listen('project:changed', cb)
   },

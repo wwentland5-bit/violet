@@ -307,35 +307,86 @@ async function addMemory() {
 // ============================================================
 // Projects
 // ============================================================
-let projectInfo = { root: null, name: null, recent: [] };
+let projectInfo = { root: null, name: null, recent: [], folders: [], everything: false, active: false, max: 3 };
+
+const FOLDER_SVG = '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+const DRIVE_SVG = '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 14h.01M11 14h6"/></svg>';
+const baseName = (p) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
 
 function renderProject(info) {
   projectInfo = info || projectInfo;
+  const P = projectInfo;
   const box = $('side-project');
   box.innerHTML = '';
-  $('project-chip').hidden = !projectInfo.root;
-  if (projectInfo.root) {
-    $('project-name').textContent = projectInfo.name;
-    $('project-chip').title = projectInfo.root;
-    const card = h('div', 'proj-card');
-    const name = h('div', 'proj-name', projectInfo.name);
-    const path = h('div', 'proj-path', projectInfo.root);
+  $('project-chip').hidden = !P.active;
+  if (P.active) {
+    $('project-name').textContent = P.everything ? 'Everything on this PC' : P.name;
+    $('project-chip').title = P.everything ? 'All drives, except Windows, programs and private folders' : (P.folders || []).join('\n');
+  }
+
+  const card = h('div', 'proj-card');
+  if (P.everything) {
+    const head = h('div', 'proj-name');
+    head.innerHTML = `${DRIVE_SVG}<span>Everything on this PC</span>`;
+    card.append(head, h('div', 'proj-note', 'All your drives and folders. Windows, installed programs and private folders (passwords, keys, browser data) stay off-limits.'));
+  } else {
+    for (const [i, f] of (P.folders || []).entries()) {
+      const row = h('div', 'proj-folder' + (i === 0 ? ' main' : ''));
+      row.title = f + (i === 0 ? '\nMain folder: the code editor opens this one' : '\nClick to make this the main folder');
+      const name = h('span', 'proj-folder-name');
+      name.innerHTML = FOLDER_SVG;
+      name.append(document.createTextNode(baseName(f)));
+      if (i === 0 && P.folders.length > 1) name.append(h('em', 'proj-main-tag', 'main'));
+      if (i > 0) name.addEventListener('click', async () => renderProject(await window.violet.projects.makeMain(f)));
+      const x = h('button', 'proj-x', '×');
+      x.title = 'Remove this folder';
+      x.addEventListener('click', async (e) => { e.stopPropagation(); renderProject(await window.violet.projects.remove(f)); });
+      row.append(name, x);
+      card.append(row);
+    }
+    const n = (P.folders || []).length;
+    if (n < (P.max || 3)) {
+      const add = h('button', 'side-btn', null);
+      add.innerHTML = `${FOLDER_SVG}<span>${n ? `Add another folder (${n}/${P.max || 3})` : 'Open a project folder…'}</span>`;
+      add.addEventListener('click', () => openProject());
+      card.append(add);
+    }
+  }
+
+  // Everything switch
+  const all = h('label', 'proj-all');
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.checked = !!P.everything;
+  cb.addEventListener('change', async () => {
+    if (cb.checked) {
+      const ok = confirm('Let Violet read ALL your files and folders?\n\n' +
+        '• It can read and search everything except Windows, installed programs and private folders (passwords, keys, browser data).\n' +
+        '• It still can\'t change anything without you clicking Apply on each change.\n\nTurn on "Everything"?');
+      if (!ok) { cb.checked = false; return; }
+    }
+    renderProject(await window.violet.projects.everything(cb.checked));
+    toast(cb.checked ? 'Everything mode on: Violet can read your files (system and private folders stay blocked).' : 'Back to your project folders.', 4000);
+  });
+  all.append(cb, h('span', null, 'Everything on this PC'));
+  card.append(all);
+
+  if (P.active) {
     const row = h('div', 'proj-row');
     const ed = h('button', 'btn small', 'Open editor');
     ed.addEventListener('click', () => window.violet.projects.openEditor());
     const close = h('button', 'btn ghost small', 'Close');
+    close.title = 'Turn project mode off';
     close.addEventListener('click', closeProject);
     row.append(ed, close);
-    card.append(name, path, row);
-    box.append(card);
-  } else {
-    const open = h('button', 'side-btn', null);
-    open.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Open a project folder…</span>';
-    open.addEventListener('click', () => openProject());
-    box.append(open);
-    for (const r of (projectInfo.recent || []).slice(0, 4)) {
-      const b = h('button', 'recent-proj', r.split(/[\\/]/).pop());
-      b.title = r;
+    card.append(row);
+  }
+  box.append(card);
+
+  if (!P.everything && (P.folders || []).length < (P.max || 3)) {
+    for (const r of (P.recent || []).slice(0, 3)) {
+      const b = h('button', 'recent-proj', baseName(r));
+      b.title = `Add ${r}`;
       b.addEventListener('click', () => openProject(r));
       box.append(b);
     }
@@ -344,14 +395,14 @@ function renderProject(info) {
 
 async function openProject(dir) {
   const info = await window.violet.projects.open(dir);
-  if (info.error) { toast(info.error, 4000); return; }
+  if (info.error) { toast(info.error, 5000); renderProject(info); return; }
   renderProject(info);
-  if (info.root) toast(`Project open: ${info.name}. Violet can read it and suggest changes.`, 3500);
+  if (info.active) toast(`Project: ${info.name}. Violet can read it and suggest changes.`, 3500);
 }
 
 async function closeProject() {
   renderProject(await window.violet.projects.close());
-  toast('Project closed');
+  toast('Project mode off');
 }
 
 // ============================================================

@@ -215,7 +215,7 @@ function buildInstructions(deep) {
   let text = BASE_PERSONA + '\n\nStyle for this chat (' + preset.name + '): ' + preset.prompt;
   if (reminders) text += '\n\n' + reminders.promptBlock(); // also gives Claude the current date/time
   if (memory) text += '\n\n' + memory.promptBlock(settings.memoryAuto);
-  if (projects && projects.root) text += '\n\n' + projects.promptBlock();
+  if (projects && projects.active) text += '\n\n' + projects.promptBlock();
   if (deep) text += DEEP_INSTRUCTIONS;
   return text;
 }
@@ -854,7 +854,7 @@ function setupIpc() {
 
     // Project mode: Claude may read (never write) your project folder.
     const addDirs = [];
-    if (projects.root) { tools.push('Read', 'Glob', 'Grep'); addDirs.push(projects.root); }
+    if (projects.active) { tools.push('Read', 'Glob', 'Grep'); addDirs.push(...projects.readDirs); }
     chats.addUser(text.trim(), { deep: !!deep, look: !!withScreen, attached: attachedLabel, ...(thumbs.length ? { images: thumbs } : {}) });
     useChatSession();
 
@@ -923,25 +923,30 @@ function setupIpc() {
 
   // ---------- Projects + file changes ----------
   ipcMain.handle('projects:info', () => projects.info());
+  // Pick a folder (dialog when no path given) and ADD it (up to 3)
+  const pickFolder = async (title) => {
+    dialogOpen = true;
+    try {
+      const res = await dialog.showOpenDialog(win, { title, properties: ['openDirectory'] });
+      return res.canceled ? null : res.filePaths[0] || null;
+    } finally { dialogOpen = false; }
+  };
   ipcMain.handle('projects:open', async (_e, dir) => {
-    let target = dir;
-    if (!target) {
-      dialogOpen = true;
-      try {
-        const res = await dialog.showOpenDialog(win, { title: 'Pick a project folder', properties: ['openDirectory'] });
-        if (res.canceled || !res.filePaths[0]) return projects.info();
-        target = res.filePaths[0];
-      } finally { dialogOpen = false; }
-    }
-    // Don't allow whole drives or your entire user folder by accident
-    const resolved = path.resolve(target);
-    if (resolved === path.parse(resolved).root || resolved === app.getPath('home')) {
-      return { ...projects.info(), error: 'Pick a single project folder, not a whole drive or your entire user folder.' };
-    }
-    projects.setRoot(resolved);
+    const target = dir || await pickFolder('Add a project folder');
+    if (!target) return projects.info();
+    let error = null;
+    try { error = projects.addFolder(target); } catch (err) { error = err.message; }
     ide.projectChanged();
-    return projects.info();
+    return error ? { ...projects.info(), error } : projects.info();
   });
+  ipcMain.handle('projects:remove', (_e, dir) => { projects.removeFolder(String(dir || '')); ide.projectChanged(); return projects.info(); });
+  ipcMain.handle('projects:main', (_e, dir) => {
+    let error = null;
+    try { error = projects.makeMain(String(dir || '')); } catch (err) { error = err.message; }
+    ide.projectChanged();
+    return error ? { ...projects.info(), error } : projects.info();
+  });
+  ipcMain.handle('projects:everything', (_e, on) => { projects.setEverything(!!on); ide.projectChanged(); return projects.info(); });
   ipcMain.handle('projects:close', () => { projects.setRoot(null); ide.projectChanged(); return projects.info(); });
   ipcMain.handle('change:action', (_e, id, action) => {
     try { return changeAction(id, action); } catch (err) { return { ok: false, error: err.message }; }
@@ -1200,6 +1205,11 @@ if (!app.requestSingleInstanceLock()) {
     saveSettings();
 
     bridge = new ClaudeBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings });
+    // Claude Code deny rules for protected places (Windows, Program Files, password stores…)
+    try {
+      const { writeGuardFile, protectedPlaces } = require('./protect');
+      bridge.guardFile = writeGuardFile(path.join(USER_DIR, 'claude-guard.json'), protectedPlaces(USER_DIR));
+    } catch (err) { console.error('Could not write Claude guard rules:', err.message); }
     agent = new Agent({
       bridge,
       input,
@@ -1279,7 +1289,7 @@ if (!app.requestSingleInstanceLock()) {
         if (!res.ok) throw new Error(res.error || 'Failed');
         return res;
       },
-      onOpenFolder: (dir) => { projects.setRoot(dir); send('project:changed', projects.info()); }
+      onOpenFolder: (dir) => { const err = projects.makeMain(dir); if (err) dialog.showMessageBox({ message: err }); send('project:changed', projects.info()); }
     });
     widgets = new WidgetManager({
       appDir: __dirname,

@@ -8,8 +8,17 @@
 // Undo can put the old file back.
 // ============================================================
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { driveRoots, protectedPlaces, blockedBy } = require('./protect');
+
+const MAX_FOLDERS = 3;
+const WIN = process.platform === 'win32';
+const sameOrInside = (abs, root) => {
+  const a = WIN ? abs.toLowerCase() : abs, r = WIN ? root.toLowerCase() : root;
+  return a === r || a.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
+};
 
 const IGNORE = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.nuxt', '__pycache__',
   'venv', '.venv', 'env', 'target', '.cache', '.idea', '.vscode', 'coverage', 'bin', 'obj', '.gradle']);
@@ -81,52 +90,140 @@ class Projects {
   constructor({ userDir, getSettings, saveSettings }) {
     this.getSettings = getSettings;
     this.saveSettings = saveSettings;
+    this.places = protectedPlaces(userDir);            // never read or written (see protect.js)
     this.changesDir = path.join(userDir, 'changes');   // pending changes (survive restarts)
     this.backupDir = path.join(userDir, 'backups');    // old versions for Undo
     fs.mkdirSync(this.changesDir, { recursive: true });
     fs.mkdirSync(this.backupDir, { recursive: true });
+    // Older versions stored one folder in projectRoot
+    const st = getSettings();
+    if (!Array.isArray(st.projectRoots)) { st.projectRoots = st.projectRoot ? [st.projectRoot] : []; }
   }
 
+  /** The folders you added (1-3), that still exist. */
+  get folders() {
+    return (this.getSettings().projectRoots || []).filter(r => { try { return fs.statSync(r).isDirectory(); } catch { return false; } });
+  }
+
+  /** "Everything" mode: every drive, except protected system/private places. */
+  get everything() { return this.getSettings().projectScope === 'everything'; }
+
+  /** Is project mode on at all? */
+  get active() { return this.everything || this.folders.length > 0; }
+
+  /** Main folder: relative paths and the code editor use this one. */
   get root() {
-    const r = this.getSettings().projectRoot;
-    return r && fs.existsSync(r) ? r : null;
+    if (this.folders.length) return this.folders[0];
+    return this.everything ? os.homedir() : null;
   }
 
-  setRoot(dir) {
-    const s = this.getSettings();
-    if (!dir) { s.projectRoot = null; this.saveSettings(); return null; }
+  /** Folders Claude may read (each passed to Claude Code with --add-dir). */
+  get readDirs() { return this.everything ? driveRoots() : this.folders; }
+
+  /** Why a folder can't be used, or null if it's fine. */
+  folderProblem(dir) {
+    const abs = path.resolve(dir);
+    if (abs === path.parse(abs).root || abs === os.homedir()) return 'That\'s a whole drive or your entire user folder. Use "Everything" instead.';
+    const b = blockedBy(abs, this.places);
+    if (b) return b.kind === 'system' ? 'That folder is part of Windows or installed programs, so Violet keeps out of it.'
+      : 'That folder holds passwords or private keys, so Violet keeps out of it.';
+    // A folder that merely CONTAINS a protected place is fine: that place stays blocked inside it
+    return null;
+  }
+
+  /** Add a folder (max 3). Returns null or an error message. */
+  addFolder(dir) {
     const real = fs.realpathSync(dir);
-    s.projectRoot = real;
+    const problem = this.folderProblem(real);
+    if (problem) return problem;
+    const s = this.getSettings();
+    const list = (s.projectRoots || []).filter(r => r !== real);
+    if (list.length >= MAX_FOLDERS) return `Up to ${MAX_FOLDERS} folders. Remove one first, or use "Everything".`;
+    s.projectRoots = [...list, real];
+    if (s.projectScope === 'everything') s.projectScope = 'folders';
     s.recentProjects = [real, ...(s.recentProjects || []).filter(p => p !== real)].slice(0, 8);
     this.saveSettings();
-    return real;
+    return null;
+  }
+
+  /** Make an already-added (or new) folder the main one (the code editor opens it). */
+  makeMain(dir) {
+    const real = fs.realpathSync(dir);
+    const s = this.getSettings();
+    if (!(s.projectRoots || []).includes(real)) { const err = this.addFolder(real); if (err) return err; }
+    s.projectRoots = [real, ...s.projectRoots.filter(r => r !== real)];
+    this.saveSettings();
+    return null;
+  }
+
+  removeFolder(dir) {
+    const s = this.getSettings();
+    s.projectRoots = (s.projectRoots || []).filter(r => r !== dir);
+    this.saveSettings();
+  }
+
+  setEverything(on) {
+    const s = this.getSettings();
+    s.projectScope = on ? 'everything' : 'folders';
+    this.saveSettings();
+  }
+
+  /** Old single-folder API: replace all folders with this one (or close). */
+  setRoot(dir) {
+    const s = this.getSettings();
+    if (!dir) { s.projectRoots = []; s.projectScope = 'folders'; this.saveSettings(); return null; }
+    s.projectRoots = [];
+    const err = this.addFolder(dir);
+    if (err) throw new Error(err);
+    return this.root;
   }
 
   info() {
     const root = this.root;
-    return { root, name: root ? path.basename(root) : null, recent: (this.getSettings().recentProjects || []).filter(p => fs.existsSync(p)) };
+    const folders = this.folders;
+    return {
+      root, folders, everything: this.everything, active: this.active, max: MAX_FOLDERS,
+      name: this.everything ? 'Everything' : folders.length > 1 ? `${path.basename(folders[0])} +${folders.length - 1}` : root ? path.basename(root) : null,
+      recent: (this.getSettings().recentProjects || []).filter(p => fs.existsSync(p) && !folders.includes(p))
+    };
   }
 
-  /** Resolve a relative path safely inside the project (blocks ../ escapes). */
+  /**
+   * Resolve a path Violet may write to. Absolute paths must be inside one of
+   * your folders (or anywhere, in Everything mode); relative paths are taken
+   * from the main folder. Protected places are always refused.
+   */
   resolve(rel, root = this.root) {
-    if (!root) throw new Error('No project folder is open.');
+    if (!this.active || !root) throw new Error('No project folder is open.');
     if (typeof rel !== 'string' || !rel.trim()) throw new Error('Missing file path.');
-    const clean = rel.replace(/\\/g, '/').replace(/^\/+/, '');
-    const abs = path.resolve(root, clean);
-    const rootWithSep = root.endsWith(path.sep) ? root : root + path.sep;
-    if (abs !== root && !abs.startsWith(rootWithSep)) throw new Error(`"${rel}" is outside the project folder.`);
-    // If it already exists, make sure a link doesn't point outside either
+    const isAbs = path.isAbsolute(rel) || /^[A-Za-z]:[\\/]/.test(rel);
+    const abs = isAbs ? path.resolve(rel) : path.resolve(root, rel.replace(/\\/g, '/').replace(/^\/+/, ''));
+    const allowed = this.everything ? true : this.folders.some(f => sameOrInside(abs, f));
+    if (!allowed) throw new Error(`"${rel}" is outside your project folders.`);
+    const check = (p) => {
+      const b = blockedBy(p, this.places);
+      if (b) throw new Error(b.kind === 'system' ? `"${rel}" is a protected Windows/system location.`
+        : b.kind === 'private' ? `"${rel}" is a private location (passwords/keys).` : `"${rel}" is Violet's own settings folder.`);
+    };
+    check(abs);
+    // If it already exists, make sure a link doesn't point somewhere it shouldn't
     if (fs.existsSync(abs)) {
       const real = fs.realpathSync(abs);
-      if (real !== root && !real.startsWith(rootWithSep)) throw new Error(`"${rel}" links outside the project folder.`);
+      if (!this.everything && !this.folders.some(f => sameOrInside(real, f))) throw new Error(`"${rel}" links outside your project folders.`);
+      check(real);
     }
-    if (clean.split('/').some(part => part === '.git')) throw new Error('Violet won\'t touch the .git folder.');
+    if (abs.split(/[\\/]/).some(part => part === '.git')) throw new Error('Violet won\'t touch .git folders.');
     return abs;
   }
 
+  /** How a path is shown: relative to the main folder when inside it, else full. */
+  display(abs) {
+    const root = this.folders[0];
+    return root && sameOrInside(abs, root) ? path.relative(root, abs).replace(/\\/g, '/') : abs;
+  }
+
   // ---------- Browsing (for prompts + the editor) ----------
-  tree(limit = 150) {
-    const root = this.root;
+  tree(limit = 150, root = this.root) {
     if (!root) return [];
     const out = [];
     const walk = (dir, depth) => {
@@ -137,8 +234,10 @@ class Projects {
       for (const e of entries) {
         if (out.length >= limit) return;
         if (IGNORE.has(e.name) || e.name.startsWith('.env')) continue;
-        const rel = path.relative(root, path.join(dir, e.name)).replace(/\\/g, '/');
-        if (e.isDirectory()) { out.push(rel + '/'); walk(path.join(dir, e.name), depth + 1); }
+        const full = path.join(dir, e.name);
+        if (blockedBy(full, this.places)) continue;
+        const rel = path.relative(root, full).replace(/\\/g, '/');
+        if (e.isDirectory()) { out.push(rel + '/'); walk(full, depth + 1); }
         else out.push(rel);
       }
     };
@@ -173,17 +272,33 @@ class Projects {
   }
 
   promptBlock() {
-    const root = this.root;
-    if (!root) return '';
-    const tree = this.tree(120);
-    return `PROJECT MODE is on. The user's project folder is: ${root}\n` +
-      'You can READ it with the Read, Glob and Grep tools using absolute paths inside that folder. You can NOT write files yourself.\n' +
-      'To create, change, or delete a file, output a block like this (path relative to the project folder):\n' +
-      '<violet_file path="src/example.js" action="create">\n...the COMPLETE file content...\n</violet_file>\n' +
+    if (!this.active) return '';
+    const folders = this.folders;
+    const multi = this.everything || folders.length > 1;
+    let where;
+    if (this.everything) {
+      where = 'PROJECT MODE is on with access to EVERYTHING on the user\'s PC: all drives ' +
+        `(${driveRoots().join(', ')}), except protected places. Their home folder is ${os.homedir()}.\n` +
+        'Protected places are blocked and must be left alone: Windows and System32, Program Files, ProgramData, boot/recovery files, ' +
+        'the recycle bin, and private stores (SSH/cloud keys, browser profiles, password managers, credential vaults). ' +
+        'Don\'t try to read or change those. Search narrowly (a specific folder and pattern) instead of scanning whole drives.\n';
+    } else {
+      where = `PROJECT MODE is on. The user's project folder${folders.length > 1 ? 's are' : ' is'}:\n` +
+        folders.map((f, i) => `- ${f}${i === 0 ? ' (main)' : ''}`).join('\n') + '\n';
+    }
+    const trees = this.everything ? '' : folders.map((f, i) => {
+      const t = this.tree(folders.length > 1 ? 60 : 120, f);
+      return `Files in ${f} (partial list):\n${t.join('\n') || '(empty folder)'}`;
+    }).join('\n\n');
+    return where +
+      'You can READ with the Read, Glob and Grep tools using absolute paths. You can NOT write files yourself.\n' +
+      'To create, change, or delete a file, output a block like this' +
+      (multi ? ' using the FULL absolute path' : ' (path relative to the project folder, or a full path)') + ':\n' +
+      `<violet_file path="${multi ? path.join(this.root, 'example.txt') : 'src/example.js'}" action="create">\n...the COMPLETE file content...\n</violet_file>\n` +
       'Use action="create" for new files, action="replace" with the COMPLETE new content for existing files (never partial content or ' +
       '"rest unchanged" comments), and action="delete" with nothing inside to delete. Always Read a file before replacing it. ' +
-      'Put a short explanation outside the blocks. The user reviews each change and clicks Apply.\n' +
-      `Project files (partial list):\n${tree.join('\n') || '(empty folder)'}`;
+      'Put a short explanation outside the blocks. The user reviews each change and clicks Apply.' +
+      (trees ? `\n${trees}` : '');
   }
 
   // ---------- Proposed changes ----------
@@ -204,7 +319,7 @@ class Projects {
   extract(text) {
     const root = this.root;
     const cards = [];
-    if (!root || !text) return cards;
+    if (!this.active || !root || !text) return cards;
     for (const m of text.matchAll(FILE_RE)) {
       const rel = m[1].trim();
       const action = (m[2] || 'replace').toLowerCase();
@@ -224,7 +339,7 @@ class Projects {
         const added = ops.filter(o => o[0] === '+').length;
         const removed = ops.filter(o => o[0] === '-').length;
         const ch = {
-          id: newId(), root, path: rel.replace(/\\/g, '/'), action: exists ? (action === 'delete' ? 'delete' : 'replace') : 'create',
+          id: newId(), root, abs, path: this.display(abs), action: exists ? (action === 'delete' ? 'delete' : 'replace') : 'create',
           newContent: content, existedBefore: exists, status: 'pending', created: Date.now()
         };
         this.saveChange(ch);
@@ -236,12 +351,18 @@ class Projects {
     return cards;
   }
 
-  backupPath(ch) { return path.join(this.backupDir, ch.id, ch.path); }
+  /** Where a change's file lives (re-checked against your current folders and the protected list). */
+  target(ch) { return ch.abs ? this.resolve(ch.abs) : this.resolve(ch.path, ch.root); }
+
+  backupPath(ch) {
+    const key = ch.abs ? ch.abs.replace(/^([A-Za-z]):/, '$1').replace(/^[\\/]+/, '') : ch.path;
+    return path.join(this.backupDir, ch.id, key);
+  }
 
   apply(id) {
     const ch = this.loadChange(id);
     if (ch.status === 'applied') return { ok: true, already: true };
-    const abs = this.resolve(ch.path, ch.root);
+    const abs = this.target(ch);
     // Back up whatever is there right now (even if you edited it since)
     if (fs.existsSync(abs)) {
       const bak = this.backupPath(ch);
@@ -263,7 +384,7 @@ class Projects {
   undo(id) {
     const ch = this.loadChange(id);
     if (ch.status !== 'applied') return { ok: false, error: 'That change isn\'t applied.' };
-    const abs = this.resolve(ch.path, ch.root);
+    const abs = this.target(ch);
     if (ch.hadFile) {
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       fs.copyFileSync(this.backupPath(ch), abs);
@@ -285,9 +406,9 @@ class Projects {
   reviewData(id) {
     const ch = this.loadChange(id);
     let current = '';
-    try { current = fs.readFileSync(this.resolve(ch.path, ch.root), 'utf8'); } catch { current = ''; }
+    try { current = fs.readFileSync(this.target(ch), 'utf8'); } catch { current = ''; }
     return { id: ch.id, path: ch.path, action: ch.action, status: ch.status, original: current, modified: ch.newContent };
   }
 }
 
-module.exports = { Projects, diffLines, toHunks, stripFences, FILE_RE };
+module.exports = { Projects, diffLines, toHunks, stripFences, FILE_RE, MAX_FOLDERS };
