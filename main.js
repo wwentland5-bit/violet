@@ -28,6 +28,8 @@ const { IdeManager } = require('./ide');
 const { Dashboard } = require('./dashboard');
 const { Reminders } = require('./reminders');
 const { Updater } = require('./updater');
+const { PhoneServer } = require('./remote');
+const { CallManager } = require('./calls');
 
 // ---------- Paths ----------
 // Everything user-editable lives in %APPDATA%\Violet so it survives updates.
@@ -138,6 +140,21 @@ const DEFAULT_SETTINGS = {
   // {greeting} becomes Good morning / afternoon / evening. Empty = just the chime.
   wakeGreeting: '{greeting}. What can I do for you?|Yes? I\'m listening.|I\'m here. Go ahead.',
   defaultVoiceV2: false,          // set once Violet has switched you to the Lessac voice
+  // Phone app (talk to Violet from your iPhone through Tailscale)
+  phoneEnabled: false,
+  phonePort: 7777,                // local only; Tailscale Serve carries it to your phone
+  phoneDevices: [],               // paired phones (token hashes only)
+  phoneSpeak: true,               // phone reads replies aloud with Piper
+  // AI phone calls (Twilio)
+  callsEnabled: false,
+  callsPort: 7778,                // local only; Tailscale Funnel makes it public for Twilio
+  callsPublicUrl: '',             // e.g. https://your-pc.your-tailnet.ts.net:8443
+  twilioSid: '',
+  twilioToken: '',
+  twilioFrom: '',                 // your Twilio number, +1…
+  callerName: '',                 // "calling on behalf of …"
+  contacts: '',                   // one per line: Name: number
+  callModel: 'haiku',             // fast model keeps phone pauses short
   // v4.5: automatic updates from GitHub Releases
   updateRepo: '',          // "your-github-username" or "username/repo"; empty = use the repo GitHub baked in (wwentland5-bit/violet)
   autoUpdate: true,        // check + download updates in the background
@@ -179,6 +196,8 @@ let projects = null;
 let ide = null;
 let dashboard = null;
 let reminders = null;
+let phone = null;   // PhoneServer
+let calls = null;   // CallManager
 let updater = null;
 let whatsNew = null;   // {version, notes} shown once after an update
 let embedsReady = false;
@@ -216,6 +235,7 @@ function buildInstructions(deep) {
   if (reminders) text += '\n\n' + reminders.promptBlock(); // also gives Claude the current date/time
   if (memory) text += '\n\n' + memory.promptBlock(settings.memoryAuto);
   if (projects && projects.active) text += '\n\n' + projects.promptBlock();
+  if (calls) text += '\n\n' + calls.promptBlock();
   if (deep) text += DEEP_INSTRUCTIONS;
   return text;
 }
@@ -795,6 +815,74 @@ function useChatSession() {
   bridge.sessionId = c.sessionId || null;
 }
 
+// ---------- Phone app + calls helpers ----------
+const PHONE_CHAT_FILE = () => path.join(USER_DIR, 'phone-chat.json');
+let phoneBridge = null;
+let phoneChat = { sessionId: null, messages: [] };
+try { phoneChat = JSON.parse(fs.readFileSync(path.join(USER_DIR, 'phone-chat.json'), 'utf8')); } catch { /* new */ }
+
+/** Remove Violet's action tags so the phone shows/speaks clean text. */
+function stripTags(t) {
+  return String(t || '')
+    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call)\b[^>]*\/>/gi, '')
+    .replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** Speakable text: no markdown, links or code. */
+function speakable(t) {
+  return stripTags(t).replace(/```[\s\S]*?```/g, ' (code on screen) ').replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/https?:\/\/\S+/g, 'link').replace(/[*_#>|]/g, '').trim();
+}
+
+/** Piper speech for the phone and for calls: returns a WAV file path. */
+async function speakToFile(text) {
+  if (!voice) throw new Error('Voice isn\'t ready');
+  const url = await voice.speak(speakable(text).slice(0, 2000), settings.piperVoice, settings.ttsSpeed || 1);
+  if (!/^file:/.test(url)) throw new Error('Piper isn\'t installed');
+  return require('url').fileURLToPath(url.split('?')[0]);
+}
+
+/** One plain Claude turn (calls use this): fresh session, no tools. */
+async function thinkOnce(prompt, model) {
+  const b = new ClaudeBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings });
+  b.guardFile = bridge.guardFile;
+  const res = await b.run({ input: prompt, model, allowedTools: [], addDirs: [], onText: () => {}, onStatus: () => {} });
+  if (res.error && !res.text) throw new Error(res.error);
+  return res.text || '';
+}
+
+/** A message from the phone app: same Violet (memory, reminders, dashboard, calls), its own chat. */
+async function runPhoneChat(text, onText) {
+  if (!phoneBridge) { phoneBridge = new ClaudeBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings }); phoneBridge.guardFile = bridge.guardFile; }
+  if (phoneBridge.busy) return { error: 'Violet is still answering your last message.' };
+  phoneBridge.sessionId = phoneChat.sessionId || null;
+  const instructions = buildInstructions(false) +
+    '\n\nThe user is talking to you from the Violet app on their iPhone, often by voice. Keep answers short and easy to listen to ' +
+    '(2-5 sentences unless they ask for more). Dashboard widgets you add appear on their PC.';
+  const tools = settings.allowWebSearch ? ['WebSearch', 'WebFetch'] : [];
+  const res = await phoneBridge.run({
+    input: `<violet_instructions>\n${instructions}\n</violet_instructions>\n\n${text}`,
+    model: settings.normalModel, allowedTools: tools, addDirs: [],
+    onText: (t) => onText(t), onStatus: () => {}
+  });
+  const full = res.text || '';
+  memory.applyTags(full, settings.memoryAuto);
+  const newReminders = reminders.applyTags(full);
+  if (newReminders.length) send('reminder:added', newReminders);
+  dashboard.applyTags(full, (b) => send('dashboard:blocked', b)).catch(() => {});
+  const cards = calls ? calls.extract(full) : [];
+  phoneChat.sessionId = phoneBridge.sessionId || phoneChat.sessionId;
+  phoneChat.messages = [...(phoneChat.messages || []), { role: 'user', text, at: Date.now() }, { role: 'assistant', text: stripTags(full), at: Date.now() }].slice(-60);
+  try { fs.writeFileSync(PHONE_CHAT_FILE(), JSON.stringify(phoneChat)); } catch { /* best effort */ }
+  return { text: stripTags(full), error: res.error && !full ? res.error : null, cards };
+}
+
+function startRemoteServers() {
+  if (phone) { if (settings.phoneEnabled) phone.start(); else phone.stop(); }
+  if (calls) { if (settings.callsEnabled) calls.start(); else calls.stop(); }
+}
+
 function setupIpc() {
   const emit = emitChat;
 
@@ -880,6 +968,9 @@ function setupIpc() {
       if (newReminders.length) send('reminder:added', newReminders);
       const changes = projects.extract(res.text);
       if (changes.length) emit({ type: 'changes', changes });
+      // Phone calls Violet proposed (nothing dials until you tap Call)
+      const callCards = calls ? calls.extract(res.text) : [];
+      if (callCards.length) emit({ type: 'calls', calls: callCards });
       chats.setSession(bridge.sessionId);
       emit({ type: 'done', stopped: !!res.stopped });
       send('chats:changed');
@@ -974,6 +1065,22 @@ function setupIpc() {
   ipcMain.handle('dashboard:timer', (_e, id, op) => dashboard.timer(String(id || ''), String(op || '')));
   // Chat uses this to mark dead YouTube links
   ipcMain.handle('youtube:check', (_e, url) => (typeof url === 'string' ? require('./youtube').checkYouTube(url) : { ok: true }));
+  // Phone app
+  ipcMain.handle('phone:status', () => ({ ...phone.status(), enabled: !!settings.phoneEnabled }));
+  ipcMain.handle('phone:pair', () => phone.newPairingCode());
+  ipcMain.handle('phone:remove-device', (_e, id) => phone.removeDevice(String(id || '')));
+  ipcMain.handle('phone:new-chat', () => { phoneChat = { sessionId: null, messages: [] }; try { fs.writeFileSync(PHONE_CHAT_FILE(), JSON.stringify(phoneChat)); } catch { /* ok */ } return { ok: true }; });
+  // Calls
+  ipcMain.handle('calls:list', () => ({ calls: calls.cards(), configured: calls.configured(), running: !!calls.port }));
+  ipcMain.handle('calls:test', async () => { try { return { ok: true, ...(await calls.test()) }; } catch (err) { return { ok: false, error: err.message }; } });
+  ipcMain.handle('calls:action', async (_e, id, action) => {
+    try {
+      if (action === 'confirm') await calls.confirm(String(id));
+      else if (action === 'cancel') calls.cancel(String(id));
+      else if (action === 'hangup') await calls.hangup(String(id));
+      return { ok: true };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
   ipcMain.handle('dashboard:open', (_e, url) => { if (typeof url === 'string' && /^https?:\/\//i.test(url)) browser.open(url); });
 
   // ---------- Window ----------
@@ -1136,6 +1243,7 @@ function setupIpc() {
     if ('startWithWindows' in patch && app.isPackaged) {
       app.setLoginItemSettings({ openAtLogin: !!settings.startWithWindows, args: ['--hidden'] });
     }
+    if (['phoneEnabled', 'phonePort', 'callsEnabled', 'callsPort'].some(k => k in patch)) startRemoteServers();
     const widgetKeys = ['widgets', 'widgetsOnTop', 'widgetsLocked', 'clock24h'];
     if (widgetKeys.some(k => k in patch)) widgets.sync();
     if (['weatherCity', 'weatherUnits'].some(k => k in patch)) { widgets.geo = null; widgets.refresh('weather'); }
@@ -1260,6 +1368,25 @@ if (!app.requestSingleInstanceLock()) {
     memory = new MemoryStore({ userDir: USER_DIR });
     projects = new Projects({ userDir: USER_DIR, getSettings: () => settings, saveSettings });
     dashboard = new Dashboard({ userDir: USER_DIR, onChange: (list) => send('dashboard:changed', list) });
+    calls = new CallManager({
+      userDir: USER_DIR, getSettings: () => settings, think: thinkOnce, speakFile: speakToFile,
+      onEvent: (e) => {
+        send('call:event', e);
+        if (e.type === 'call-done' && e.call && Notification.isSupported()) {
+          new Notification({ title: `Call with ${e.call.name} ended`, body: e.call.summary || 'Open Violet to see how it went.' }).show();
+        }
+      }
+    });
+    phone = new PhoneServer({
+      getSettings: () => settings, saveSettings,
+      chat: runPhoneChat,
+      transcribe: (wav) => voice.transcribe(wav, { modelId: settings.sttModel, lang: settings.sttLang }),
+      speakFile: speakToFile,
+      history: () => (phoneChat.messages || []).slice(-30),
+      calls,
+      onEvent: (e) => send('phone:event', e)
+    });
+    startRemoteServers(); // phone app + call webhooks, if you turned them on
     reminders = new Reminders({
       userDir: USER_DIR,
       onChange: (list) => send('reminders:changed', list),

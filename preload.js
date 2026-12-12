@@ -44,6 +44,19 @@ contextBridge.exposeInMainWorld('violet', {
   youtube: {
     check: (url) => ipcRenderer.invoke('youtube:check', url)
   },
+  phone: {
+    status: () => ipcRenderer.invoke('phone:status'),
+    pair: () => ipcRenderer.invoke('phone:pair'),
+    removeDevice: (id) => ipcRenderer.invoke('phone:remove-device', id),
+    newChat: () => ipcRenderer.invoke('phone:new-chat'),
+    onEvent: (cb) => listen('phone:event', cb)
+  },
+  calls: {
+    list: () => ipcRenderer.invoke('calls:list'),
+    test: () => ipcRenderer.invoke('calls:test'),
+    action: (id, action) => ipcRenderer.invoke('calls:action', id, action),
+    onEvent: (cb) => listen('call:event', cb)
+  },
   voice: {
     status: () => ipcRenderer.invoke('voice:status'),
     speak: (text, voiceId, speed) => ipcRenderer.invoke('voice:speak', { text, voiceId, speed }),

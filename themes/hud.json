@@ -1,0 +1,31 @@
+{
+  "name": "HUD",
+  "author": "Violet",
+  "hud": true,
+  "colors": {
+    "bg": "rgba(2,6,11,0.96)",
+    "text": "#d9f6ff",
+    "muted": "#6f98aa",
+    "accent": "#6fe3ff",
+    "accent2": "#ffb547",
+    "border": "rgba(111,227,255,0.18)",
+    "surface": "rgba(5,17,27,0.74)",
+    "surface2": "rgba(111,227,255,0.08)",
+    "userBubble": "linear-gradient(135deg, rgba(111,227,255,0.20), rgba(111,227,255,0.07))",
+    "userText": "#eafbff",
+    "assistantBubble": "rgba(4,13,21,0.80)",
+    "codeBg": "rgba(0,0,0,0.55)",
+    "glow": "0 0 22px rgba(111,227,255,0.32)"
+  },
+  "font": "Bahnschrift, Segoe UI Variable Text, Segoe UI, system-ui, sans-serif",
+  "radius": 4,
+  "background": {
+    "type": "gradient",
+    "angle": 180,
+    "colors": [
+      "rgba(2,5,10,0.98)",
+      "rgba(3,14,22,0.98)"
+    ]
+  },
+  "css": "/* HUD: a faint grid that fades out toward the edges */\n#bg::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(111,227,255,0.04) 0 1px, transparent 1px 40px), repeating-linear-gradient(90deg, rgba(111,227,255,0.04) 0 1px, transparent 1px 40px); -webkit-mask-image: radial-gradient(ellipse at 50% 40%, #000 25%, transparent 75%); mask-image: radial-gradient(ellipse at 50% 40%, #000 25%, transparent 75%); }\n/* Corner brackets instead of boxes */\n.widget-card, .msg.assistant, .call-card, .proj-card, .hud-readout { --bk: color-mix(in srgb, var(--accent) 70%, transparent); background-image: linear-gradient(var(--bk), var(--bk)), linear-gradient(var(--bk), var(--bk)), linear-gradient(var(--bk), var(--bk)), linear-gradient(var(--bk), var(--bk)), linear-gradient(var(--bk), var(--bk)), linear-gradient(var(--bk), var(--bk)), linear-gradient(var(--bk), var(--bk)), linear-gradient(var(--bk), var(--bk)) !important; background-size: 12px 1px, 1px 12px, 12px 1px, 1px 12px, 12px 1px, 1px 12px, 12px 1px, 1px 12px !important; background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100% !important; background-repeat: no-repeat !important; background-color: var(--surface) !important; border-color: transparent !important; border-radius: 2px !important; box-shadow: none !important; }\n.msg.assistant { background-color: rgba(4,13,21,0.82) !important; }\n.widget-card.type-video, .widget-card.type-website, .widget-card.type-image { background-color: rgba(0,0,0,0.5) !important; }\n.msg.user { border: 1px solid rgba(111,227,255,0.35); border-radius: 2px; }\n/* Title bar: a thin line with an amber marker */\n.titlebar { border-bottom: 1px solid var(--border); background-image: linear-gradient(90deg, var(--accent-2) 0 48px, transparent 48px); background-size: 100% 1px; background-position: 0 100%; background-repeat: no-repeat; }\n.brand-name { letter-spacing: 3px; }\n.cap.violet { color: #eafbff; text-shadow: 0 0 18px rgba(111,227,255,0.25); }\n.input-wrap { border-radius: 2px; }\n.btn, .pill, .tr-btn { border-radius: 2px; }"
+}

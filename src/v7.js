@@ -1,0 +1,206 @@
+// ============================================================
+// Violet v7 (renderer): phone app settings + phone call cards
+// Loaded after renderer.js / v2-v6.js (uses $, toast, settings,
+// saveSettings, messagesEl).
+// ============================================================
+(function () {
+  // ---------- Settings → Phone & calls ----------
+  const FIELDS = [
+    ['set-caller-name', 'callerName'], ['set-contacts', 'contacts'], ['set-twilio-sid', 'twilioSid'],
+    ['set-twilio-token', 'twilioToken'], ['set-twilio-from', 'twilioFrom'], ['set-calls-url', 'callsPublicUrl']
+  ];
+
+  function fillPhoneSettings() {
+    if (!settings) return;
+    $('set-phone-enabled').checked = !!settings.phoneEnabled;
+    $('set-calls-enabled').checked = !!settings.callsEnabled;
+    for (const [id, key] of FIELDS) { const el = $(id); if (el && document.activeElement !== el) el.value = settings[key] || ''; }
+    refreshPhoneStatus();
+  }
+
+  async function refreshPhoneStatus() {
+    const st = await window.violet.phone.status();
+    const msg = !st.enabled ? 'Off.' : st.running
+      ? `On. Listening on this PC only (port ${st.port}); Tailscale carries it to your phone.`
+      : 'Starting… (if this stays, another app may be using the port)';
+    $('phone-status').textContent = msg;
+    const box = $('phone-devices');
+    box.innerHTML = '';
+    for (const d of st.devices) {
+      const row = document.createElement('div');
+      row.className = 'phone-device';
+      const name = document.createElement('span');
+      name.textContent = `${d.name}, last used ${d.lastSeen ? new Date(d.lastSeen).toLocaleString() : 'never'}`;
+      const rm = document.createElement('button');
+      rm.className = 'btn ghost small';
+      rm.textContent = 'Remove';
+      rm.addEventListener('click', async () => { await window.violet.phone.removeDevice(d.id); refreshPhoneStatus(); toast(`${d.name} removed. It can't reach Violet anymore.`); });
+      row.append(name, rm);
+      box.append(row);
+    }
+    showPairCode(st.pairing);
+  }
+
+  let pairTimer = null;
+  function showPairCode(p) {
+    const el = $('phone-pair-code');
+    clearInterval(pairTimer);
+    if (!p) { el.hidden = true; return; }
+    el.hidden = false;
+    const tick = () => {
+      const left = Math.max(0, Math.round((p.expires - Date.now()) / 1000));
+      if (!left) { el.hidden = true; clearInterval(pairTimer); return; }
+      el.innerHTML = '';
+      const code = document.createElement('b');
+      code.textContent = `${p.code.slice(0, 3)} ${p.code.slice(3)}`;
+      const note = document.createElement('span');
+      note.textContent = `Type this on your phone. Expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}.`;
+      el.append(code, note);
+    };
+    tick();
+    pairTimer = setInterval(tick, 1000);
+  }
+
+  function setupPhoneSettings() {
+    $('set-phone-enabled').addEventListener('change', async (e) => {
+      await saveSettings({ phoneEnabled: e.target.checked });
+      setTimeout(refreshPhoneStatus, 400);
+    });
+    $('set-calls-enabled').addEventListener('change', (e) => saveSettings({ callsEnabled: e.target.checked }));
+    for (const [id, key] of FIELDS) {
+      $(id).addEventListener('change', (e) => saveSettings({ [key]: e.target.value.trim().slice(0, key === 'contacts' ? 4000 : 200) }));
+    }
+    $('btn-phone-pair').addEventListener('click', async () => {
+      if (!settings.phoneEnabled) { toast('Turn on "Let my phone talk to Violet" first.'); return; }
+      showPairCode((await window.violet.phone.pair()).pairing);
+    });
+    $('btn-phone-newchat').addEventListener('click', async () => { await window.violet.phone.newChat(); toast('Your phone starts a fresh conversation next time.'); });
+    $('btn-calls-test').addEventListener('click', async () => {
+      const out = $('calls-test-result');
+      out.textContent = 'Checking…';
+      const r = await window.violet.calls.test();
+      if (!r.ok) { out.textContent = r.error; return; }
+      const bits = [`Twilio account "${r.account}" is ${r.status}${r.trial ? ' (trial: you can only call numbers you verified)' : ''}.`];
+      bits.push(r.numberOk ? 'Your number is on the account.' : 'That Twilio number isn\'t on this account. Check "Twilio number".');
+      bits.push(r.serverRunning ? 'Call server is running.' : 'Turn on "Let Violet make phone calls for me".');
+      out.textContent = bits.join(' ');
+    });
+    // Copy buttons for setup commands
+    document.querySelectorAll('.setup-steps code.copy').forEach((c) => {
+      c.title = 'Click to copy';
+      c.addEventListener('click', () => { navigator.clipboard.writeText(c.textContent); toast('Copied'); });
+    });
+    window.violet.phone.onEvent((e) => {
+      if (e.type === 'paired') toast(`${e.name} is paired. You can talk to Violet from it now.`, 5000);
+      if (e.type === 'error') toast(e.text, 6000);
+      refreshPhoneStatus();
+    });
+    // Refresh whenever the tab opens
+    document.querySelector('.tab[data-tab="phone"]').addEventListener('click', fillPhoneSettings);
+  }
+
+  // ---------- Call cards in chat ----------
+  const STATUS = {
+    pending: 'Waiting for you', dialing: 'Dialing…', ringing: 'Ringing…', 'in-progress': 'On the call',
+    ended: 'Call ended', voicemail: 'Went to voicemail', busy: 'Line busy', 'no-answer': 'No answer',
+    failed: 'Couldn\'t call', cancelled: 'Cancelled', blocked: 'Not allowed'
+  };
+  const LIVE = ['dialing', 'ringing', 'in-progress'];
+  const cards = new Map();
+
+  function renderCall(c) {
+    let el = cards.get(c.id);
+    if (!el) {
+      if (!c.created || Date.now() - c.created > 6 * 3600 * 1000) return; // only fresh cards appear in chat
+      el = document.createElement('div');
+      el.className = 'call-card';
+      cards.set(c.id, el);
+      messagesEl.append(el);
+    }
+    el.innerHTML = '';
+    el.classList.toggle('live', LIVE.includes(c.status));
+    const head = document.createElement('div');
+    head.className = 'call-head';
+    head.innerHTML = '<svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>';
+    const title = document.createElement('b');
+    title.textContent = `Call ${c.name}${c.to ? ` · ${c.to}` : ''}`;
+    const st = document.createElement('span');
+    st.className = 'call-status' + (LIVE.includes(c.status) ? ' live' : ['failed', 'blocked', 'busy', 'no-answer'].includes(c.status) ? ' bad' : '');
+    st.textContent = STATUS[c.status] || c.status;
+    head.append(title, st);
+    el.append(head);
+    const p = (cls, text) => { const x = document.createElement('p'); x.className = cls; x.textContent = text; el.append(x); };
+    if (c.status === 'pending' && c.purpose) p('call-purpose', `Violet will say it's an AI calling for you, then: "${c.purpose}"`);
+    if (c.error) p('call-note', c.error);
+    if (c.transcript && c.transcript.length && c.status !== 'pending') {
+      const t = document.createElement('div');
+      t.className = 'call-transcript';
+      for (const line of c.transcript.slice(-14)) {
+        const d = document.createElement('div');
+        d.className = line.who === 'violet' ? 'violet' : 'them';
+        d.textContent = `${line.who === 'violet' ? 'Violet' : c.name}: ${line.text}`;
+        t.append(d);
+      }
+      el.append(t);
+      t.scrollTop = t.scrollHeight;
+    }
+    if (c.summary) p('call-summary', c.summary);
+    const row = document.createElement('div');
+    row.className = 'call-actions';
+    const btn = (label, cls, action) => {
+      const b = document.createElement('button');
+      b.className = `btn small ${cls}`;
+      b.textContent = label;
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        const r = await window.violet.calls.action(c.id, action);
+        if (!r.ok) { toast(r.error, 6000); b.disabled = false; }
+      });
+      row.append(b);
+    };
+    if (c.status === 'pending') { btn('Call', 'call-go', 'confirm'); btn('Cancel', 'ghost', 'cancel'); }
+    else if (LIVE.includes(c.status)) btn('Hang up', 'call-stop', 'hangup');
+    if (row.children.length) el.append(row);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  window.violet.chat.onEvent((e) => { if (e && e.type === 'calls' && Array.isArray(e.calls)) e.calls.forEach(renderCall); });
+  window.violet.calls.onEvent((e) => {
+    if (e && (e.type === 'call' || e.type === 'call-done') && e.call) {
+      if (cards.has(e.call.id)) renderCall(e.call);
+      if (e.type === 'call-done' && e.call.summary) toast(`Call with ${e.call.name}: ${e.call.summary}`, 8000);
+    }
+  });
+
+  // ---------- HUD readouts (themes with "hud": true) ----------
+  let phoneState = 'Off';
+  async function refreshPhoneLink() {
+    try {
+      const st = await window.violet.phone.status();
+      phoneState = !st.enabled ? 'Off' : !st.running ? 'Starting' : st.devices.length ? `${st.devices.length} paired` : 'Ready';
+    } catch { phoneState = 'Off'; }
+  }
+  const MIC = { idle: 'Standby', listening: 'Listening', transcribing: 'Processing', thinking: 'Thinking', speaking: 'Speaking' };
+  function hudTick() {
+    if (!document.body.classList.contains('hud') || !window.dashActive) return;
+    const now = new Date();
+    $('hud-time').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    const st = $('dash-orb').dataset.state || 'idle';
+    $('hud-mic').textContent = MIC[st] || 'Standby';
+    $('hud-mic').classList.toggle('warn', st === 'listening');
+    const n = document.querySelectorAll('#dash-grid .widget-card').length;
+    $('hud-board').textContent = `${n} widget${n === 1 ? '' : 's'}`;
+    $('hud-phone').textContent = phoneState;
+  }
+  setInterval(hudTick, 1000);
+  setInterval(refreshPhoneLink, 30000);
+  refreshPhoneLink();
+
+  let ready = false;
+  window.setupV7 = function () {
+    if (ready) return;
+    ready = true;
+    setupPhoneSettings();
+    fillPhoneSettings();
+  };
+})();

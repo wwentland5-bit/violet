@@ -146,6 +146,9 @@ function applyTheme(theme) {
 
   // Optional extra CSS for advanced themes
   themeCssEl.textContent = typeof theme.css === 'string' ? theme.css : '';
+  // Themes can switch on the HUD extras (reticle, readouts) with "hud": true
+  document.body.classList.toggle('hud', theme.hud === true);
+  document.body.dataset.theme = theme.id || '';
 }
 
 function swatchFor(theme) {

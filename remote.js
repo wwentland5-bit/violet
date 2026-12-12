@@ -1,0 +1,223 @@
+// ============================================================
+// Violet — phone app server
+//
+// Serves the iPhone app (mobile/) and a small API so you can talk
+// to Violet from anywhere.
+//
+// Security model
+//  • Listens on 127.0.0.1 only: nothing on your Wi-Fi or the internet
+//    can reach it directly. Tailscale Serve carries it privately (HTTPS)
+//    to your own devices: `tailscale serve --bg 7777`.
+//  • A phone must be paired once with a 6-digit code shown on the PC
+//    (valid 10 minutes, 5 tries). Pairing gives it a long random token;
+//    only a hash of the token is stored. Devices can be removed anytime.
+//  • The token travels in the Authorization header (not a cookie), so
+//    other websites can't make the phone send requests as you.
+// ============================================================
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const MOBILE_DIR = path.join(__dirname, 'mobile');
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json'
+};
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+
+class PhoneServer {
+  /**
+   * @param {object} o
+   * @param {() => object} o.getSettings
+   * @param {() => void} o.saveSettings
+   * @param {(text: string, onText: (t: string) => void) => Promise<{text: string, error?: string, cards?: object[]}>} o.chat
+   * @param {(wav: Uint8Array) => Promise<string>} o.transcribe
+   * @param {(text: string) => Promise<string>} o.speakFile  returns a WAV file path
+   * @param {() => object} o.history  recent phone conversation
+   * @param {object} o.calls  CallManager (cards, confirm, cancel, hangup)
+   * @param {(e: object) => void} o.onEvent  tell the PC window (paired, etc.)
+   */
+  constructor(o) {
+    Object.assign(this, o);
+    this.server = null;
+    this.port = 0;
+    this.pairing = null; // { code, expires, tries }
+  }
+
+  get settings() { return this.getSettings(); }
+
+  start() {
+    this.stop();
+    const port = Number(this.settings.phonePort) || 7777;
+    this.server = http.createServer((req, res) => {
+      this.handle(req, res).catch((err) => this.json(res, 500, { error: err.message }));
+    });
+    this.server.on('error', (err) => { this.onEvent({ type: 'error', text: `Phone server: ${err.message}` }); this.server = null; });
+    this.server.listen(port, '127.0.0.1', () => { this.port = port; this.onEvent({ type: 'status' }); });
+  }
+
+  stop() {
+    if (this.server) { try { this.server.close(); } catch { /* already closed */ } }
+    this.server = null;
+    this.port = 0;
+  }
+
+  status() {
+    return {
+      running: !!this.server && !!this.port,
+      port: this.port || Number(this.settings.phonePort) || 7777,
+      devices: (this.settings.phoneDevices || []).map(d => ({ id: d.id, name: d.name, created: d.created, lastSeen: d.lastSeen })),
+      pairing: this.pairing && this.pairing.expires > Date.now() ? { code: this.pairing.code, expires: this.pairing.expires } : null
+    };
+  }
+
+  /** Show a fresh 6-digit pairing code on the PC (valid 10 minutes). */
+  newPairingCode() {
+    const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+    this.pairing = { code, expires: Date.now() + 10 * 60 * 1000, tries: 0 };
+    return this.status();
+  }
+
+  removeDevice(id) {
+    const s = this.settings;
+    s.phoneDevices = (s.phoneDevices || []).filter(d => d.id !== id);
+    this.saveSettings();
+    return this.status();
+  }
+
+  // ---------- HTTP plumbing ----------
+  json(res, code, obj) {
+    const body = JSON.stringify(obj);
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    res.end(body);
+  }
+
+  readBody(req, limit) {
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      let size = 0;
+      req.on('data', (c) => {
+        size += c.length;
+        if (size > limit) { reject(new Error('Too large')); req.destroy(); return; }
+        chunks.push(c);
+      });
+      req.on('end', () => resolve(Buffer.concat(chunks)));
+      req.on('error', reject);
+    });
+  }
+
+  async readJson(req, limit = 64 * 1024) {
+    try { return JSON.parse((await this.readBody(req, limit)).toString('utf8') || '{}'); } catch { return {}; }
+  }
+
+  /** The paired device for this request, or null. */
+  device(req) {
+    const m = /^Bearer ([A-Za-z0-9_-]{30,})$/.exec(req.headers.authorization || '');
+    if (!m) return null;
+    const h = sha(m[1]);
+    const d = (this.settings.phoneDevices || []).find(x => x.hash && crypto.timingSafeEqual(Buffer.from(x.hash), Buffer.from(h)));
+    if (d && Date.now() - (d.lastSeen || 0) > 60000) { d.lastSeen = Date.now(); this.saveSettings(); }
+    return d || null;
+  }
+
+  serveFile(res, name) {
+    const safe = path.normalize(name).replace(/^(\.\.[\\/])+/, '');
+    const file = path.join(MOBILE_DIR, safe);
+    if (!file.startsWith(MOBILE_DIR) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return this.json(res, 404, { error: 'Not found' });
+    res.writeHead(200, {
+      'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream',
+      'Cache-Control': name === 'sw.js' || name === 'index.html' ? 'no-cache' : 'max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+      ...(name === 'index.html' ? {
+        'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+        'Referrer-Policy': 'no-referrer'
+      } : {})
+    });
+    fs.createReadStream(file).pipe(res);
+  }
+
+  async handle(req, res) {
+    const url = new URL(req.url, 'http://localhost');
+    const p = url.pathname;
+
+    // ----- The app itself (no login needed to load the page) -----
+    if (req.method === 'GET' && !p.startsWith('/api/')) {
+      return this.serveFile(res, p === '/' ? 'index.html' : p.slice(1));
+    }
+
+    // ----- Pairing -----
+    if (p === '/api/pair' && req.method === 'POST') {
+      const body = await this.readJson(req);
+      const pr = this.pairing;
+      if (!pr || pr.expires < Date.now()) return this.json(res, 403, { error: 'No pairing code is active. On your PC: Settings → Phone → "Pair a phone".' });
+      pr.tries++;
+      if (pr.tries > 5) { this.pairing = null; return this.json(res, 429, { error: 'Too many tries. Make a new code on your PC.' }); }
+      if (String(body.code || '').replace(/\D/g, '') !== pr.code) return this.json(res, 403, { error: 'That code doesn\'t match.' });
+      const token = crypto.randomBytes(32).toString('base64url');
+      const dev = { id: crypto.randomBytes(6).toString('hex'), name: String(body.name || 'iPhone').slice(0, 40), hash: sha(token), created: Date.now(), lastSeen: Date.now() };
+      const s = this.settings;
+      s.phoneDevices = [...(s.phoneDevices || []), dev].slice(-5);
+      this.saveSettings();
+      this.pairing = null;
+      this.onEvent({ type: 'paired', name: dev.name });
+      return this.json(res, 200, { token, name: this.settings.assistantName || 'Violet' });
+    }
+
+    // ----- Everything below needs a paired phone -----
+    const dev = this.device(req);
+    if (!dev) return this.json(res, 401, { error: 'This phone isn\'t paired (or was removed). Pair it again.' });
+
+    if (p === '/api/hello' && req.method === 'GET') {
+      return this.json(res, 200, { ok: true, name: 'Violet', device: dev.name, history: this.history(), calls: this.calls.cards() });
+    }
+
+    if (p === '/api/chat' && req.method === 'POST') {
+      const body = await this.readJson(req);
+      const text = String(body.text || '').trim().slice(0, 4000);
+      if (!text) return this.json(res, 400, { error: 'Empty message.' });
+      // Stream newline-delimited JSON: {"t":"delta","x":"…"} … {"t":"done", …}
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      const write = (o) => { try { res.write(JSON.stringify(o) + '\n'); } catch { /* phone left */ } };
+      const result = await this.chat(text, (t) => write({ t: 'delta', x: t }));
+      write({ t: 'done', text: result.text || '', error: result.error || null, cards: result.cards || [] });
+      return res.end();
+    }
+
+    if (p === '/api/stt' && req.method === 'POST') {
+      const wav = await this.readBody(req, 12 * 1024 * 1024);
+      if (wav.length < 1000 || wav.toString('ascii', 0, 4) !== 'RIFF') return this.json(res, 400, { error: 'Send 16 kHz WAV audio.' });
+      try { return this.json(res, 200, { text: await this.transcribe(new Uint8Array(wav)) }); }
+      catch (err) { return this.json(res, 500, { error: err.message }); }
+    }
+
+    if (p === '/api/tts' && req.method === 'POST') {
+      const body = await this.readJson(req);
+      const text = String(body.text || '').slice(0, 3000);
+      if (!text.trim()) return this.json(res, 400, { error: 'Nothing to say.' });
+      try {
+        const file = await this.speakFile(text);
+        const data = fs.readFileSync(file);
+        res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': data.length, 'Cache-Control': 'no-store' });
+        return res.end(data);
+      } catch (err) { return this.json(res, 500, { error: err.message }); }
+    }
+
+    // ----- Calls Violet proposed (you confirm each one) -----
+    if (p === '/api/calls' && req.method === 'GET') return this.json(res, 200, { calls: this.calls.cards() });
+    const m = /^\/api\/calls\/([a-f0-9]{8,32})\/(confirm|cancel|hangup)$/.exec(p);
+    if (m && req.method === 'POST') {
+      const [, id, action] = m;
+      try {
+        if (action === 'confirm') await this.calls.confirm(id);
+        else if (action === 'cancel') this.calls.cancel(id);
+        else await this.calls.hangup(id);
+        return this.json(res, 200, { ok: true, calls: this.calls.cards() });
+      } catch (err) { return this.json(res, 400, { error: err.message }); }
+    }
+
+    return this.json(res, 404, { error: 'Not found' });
+  }
+}
+
+module.exports = { PhoneServer };

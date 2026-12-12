@@ -331,7 +331,7 @@ function renderProject(info) {
     card.append(head, h('div', 'proj-note', 'All your drives and folders. Windows, installed programs and private folders (passwords, keys, browser data) stay off-limits.'));
   } else {
     for (const [i, f] of (P.folders || []).entries()) {
-      const row = h('div', 'proj-folder' + (i === 0 ? ' main' : ''));
+      const row = h('div', 'proj-folder' + (i === 0 ? ' is-main' : ''));
       row.title = f + (i === 0 ? '\nMain folder: the code editor opens this one' : '\nClick to make this the main folder');
       const name = h('span', 'proj-folder-name');
       name.innerHTML = FOLDER_SVG;

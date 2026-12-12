@@ -478,7 +478,8 @@ initV2().catch((err) => console.error('init failed', err)).then(() => {
     ['widgets', () => loadWidgets()],
     ['v4', () => setupV4()],
     ['v5 updates', () => window.setupV5 && window.setupV5()],
-    ['v6 wake message, link checks', () => window.setupV6 && window.setupV6()]
+    ['v6 wake message, link checks', () => window.setupV6 && window.setupV6()],
+    ['v7 phone app, calls', () => window.setupV7 && window.setupV7()]
   ];
   for (const [name, run] of steps) {
     try { const r = run(); if (r && r.catch) r.catch((err) => console.error(`setup ${name} failed`, err)); }

@@ -1306,10 +1306,86 @@ body.drop-photos #input::placeholder { color: var(--accent); }
 .proj-folder { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 8px; }
 .proj-folder:hover { background: var(--surface); }
 .proj-folder-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
-.proj-folder:not(.main) .proj-folder-name { cursor: pointer; }
+.proj-folder:not(.is-main) .proj-folder-name { cursor: pointer; }
 .proj-main-tag { font-style: normal; font-size: 10.5px; color: var(--muted); border: 1px solid var(--border); border-radius: 99px; padding: 0 6px; }
 .proj-x { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 5px; border-radius: 6px; opacity: 0.6; }
 .proj-x:hover, .proj-x:focus-visible { opacity: 1; color: var(--text); background: var(--surface-2); }
 .proj-all { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); padding: 4px 6px; cursor: pointer; }
 .proj-all input { accent-color: var(--accent); }
 .proj-note { font-size: 12px; line-height: 1.45; color: var(--muted); white-space: normal; }
+
+/* Phone & calls (v7) */
+.setup-steps { margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 13px; }
+.setup-steps summary { cursor: pointer; font-weight: 600; }
+.setup-steps ol { margin: 10px 0 6px; padding-left: 20px; line-height: 1.55; }
+.setup-steps li { margin: 4px 0; }
+.setup-steps code.copy { cursor: copy; border-bottom: 1px dashed var(--muted); }
+.pair-code { display: flex; align-items: baseline; gap: 14px; margin: 10px 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--accent); background: var(--surface-2); }
+.pair-code b { font: 600 28px/1 var(--readout, monospace); letter-spacing: 4px; }
+.pair-code span { font-size: 12.5px; color: var(--muted); }
+.phone-devices { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 4px; }
+.phone-device { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.phone-device span { flex: 1; color: var(--muted); }
+
+.call-card { align-self: stretch; margin: 2px 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; gap: 8px; max-width: min(100%, 74ch); }
+.call-card.live { border-color: rgba(74, 222, 128, 0.5); }
+.call-head { display: flex; align-items: center; gap: 10px; }
+.call-head svg { width: 18px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 1.8; flex: none; }
+.call-head b { flex: 1; font-family: var(--readout, inherit); font-weight: 600; }
+.call-status { font-size: 12px; color: var(--muted); }
+.call-status.live { color: #4ade80; }
+.call-status.bad { color: #f87171; }
+.call-purpose, .call-note, .call-summary { margin: 0; font-size: 13px; color: var(--muted); }
+.call-summary { color: var(--text); }
+.call-transcript { font-size: 13px; display: flex; flex-direction: column; gap: 3px; max-height: 200px; overflow-y: auto; }
+.call-transcript .violet { color: var(--accent); }
+.call-actions { display: flex; gap: 8px; }
+.btn.call-go { background: linear-gradient(135deg, #22c55e, #16a34a); color: #04140a; border-color: transparent; }
+.btn.call-stop { background: rgba(248, 113, 113, 0.2); border-color: rgba(248, 113, 113, 0.5); }
+
+/* ============================================================
+   HUD extras (v7): only for themes with "hud": true
+   A reticle around the orb (ticks, arcs, inner ring, cross marks)
+   and a small status readout under it. Colors come from the theme.
+   ============================================================ */
+.hud-reticle, .hud-readout { display: none; }
+body.hud .hud-reticle {
+  display: block; position: absolute; inset: -17%; width: 134%; height: 134%;
+  pointer-events: none; overflow: visible;
+}
+body.hud .hud-reticle circle, body.hud .hud-reticle path { fill: none; vector-effect: non-scaling-stroke; }
+body.hud .hr-ticks circle { stroke: var(--accent); stroke-width: 6; stroke-dasharray: 0.6 4.4; opacity: 0.55; }
+body.hud .hr-arcs circle { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 18 7 4 7 30 7 4 23; opacity: 0.8; }
+body.hud .hr-inner circle { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 1 3; opacity: 0.45; }
+body.hud .hr-cross path { stroke: var(--accent-2); stroke-width: 1.5; opacity: 0.8; }
+body.hud .hr-ticks, body.hud .hr-arcs, body.hud .hr-inner { transform-origin: 200px 200px; transform-box: view-box; }
+body.hud .hr-ticks { animation: hudSpin 90s linear infinite; }
+body.hud .hr-arcs { animation: hudSpin 40s linear infinite reverse; }
+body.hud .hr-inner { animation: hudSpin 24s linear infinite; }
+/* State: amber while listening, faster and brighter while thinking/speaking */
+body.hud .dash-orb[data-state="listening"] .hr-arcs circle,
+body.hud .dash-orb[data-state="listening"] .hr-ticks circle { stroke: var(--accent-2); opacity: 0.95; }
+body.hud .dash-orb[data-state="thinking"] .hr-arcs { animation-duration: 6s; }
+body.hud .dash-orb[data-state="speaking"] .hr-inner { animation-duration: 5s; }
+body.hud .dash-orb[data-state="speaking"] .hr-arcs circle { opacity: 1; filter: drop-shadow(0 0 6px var(--accent)); }
+/* The one orchestrated moment: the reticle draws in when the dashboard opens */
+body.hud .dash-view:not([hidden]) .hud-reticle { animation: hudIn 0.9s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes hudIn { from { opacity: 0; transform: scale(0.82) rotate(-25deg); } }
+@keyframes hudSpin { to { transform: rotate(360deg); } }
+
+body.hud .hud-readout {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 34px 0 0; padding: 10px 12px;
+  border: 1px solid var(--border); font-family: var(--readout); font-size: 12px;
+}
+body.hud .hud-readout div { display: flex; justify-content: space-between; gap: 10px; min-width: 0; }
+body.hud .hud-readout dt { color: var(--muted); }
+body.hud .hud-readout dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.hud .hud-readout dd.warn { color: var(--accent-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  body.hud .hr-ticks, body.hud .hr-arcs, body.hud .hr-inner, body.hud .dash-view:not([hidden]) .hud-reticle { animation: none; }
+}
+
+/* HUD: leave room around the orb for the reticle */
+body.hud .dash-stage { padding-top: 26px; }
+body.hud .dash-state { margin-top: 48px; }

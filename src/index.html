@@ -102,8 +102,21 @@
               <span class="dash-bars" id="dash-bars"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i><i style="--i:11"></i><i style="--i:12"></i><i style="--i:13"></i><i style="--i:14"></i><i style="--i:15"></i><i style="--i:16"></i><i style="--i:17"></i><i style="--i:18"></i><i style="--i:19"></i><i style="--i:20"></i><i style="--i:21"></i><i style="--i:22"></i><i style="--i:23"></i><i style="--i:24"></i><i style="--i:25"></i><i style="--i:26"></i><i style="--i:27"></i><i style="--i:28"></i><i style="--i:29"></i><i style="--i:30"></i><i style="--i:31"></i><i style="--i:32"></i><i style="--i:33"></i><i style="--i:34"></i><i style="--i:35"></i><i style="--i:36"></i><i style="--i:37"></i><i style="--i:38"></i><i style="--i:39"></i></span>
               <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
               <span class="orb huge"></span>
+              <!-- HUD reticle: only shown by themes with "hud": true -->
+              <svg class="hud-reticle" viewBox="0 0 400 400" aria-hidden="true">
+                <g class="hr-ticks"><circle cx="200" cy="200" r="190" pathLength="360"/></g>
+                <g class="hr-arcs"><circle cx="200" cy="200" r="172" pathLength="100"/></g>
+                <g class="hr-inner"><circle cx="200" cy="200" r="150" pathLength="100"/></g>
+                <g class="hr-cross"><path d="M200 0v22M200 378v22M0 200h22M378 200h22"/></g>
+              </svg>
             </button>
             <div class="dash-state" id="dash-state">Tap the orb and start talking</div>
+            <dl class="hud-readout" id="hud-readout" aria-label="Status">
+              <div><dt>Local time</dt><dd id="hud-time">--:--:--</dd></div>
+              <div><dt>Mic</dt><dd id="hud-mic">Standby</dd></div>
+              <div><dt>Board</dt><dd id="hud-board">0 widgets</dd></div>
+              <div><dt>Phone link</dt><dd id="hud-phone">Off</dd></div>
+            </dl>
             <div class="captions">
               <div class="cap you" id="cap-you"></div>
               <div class="cap violet" id="cap-violet"></div>
@@ -195,6 +208,7 @@
         <button class="tab" data-tab="prompts">Prompts</button>
         <button class="tab" data-tab="widgets">Widgets</button>
         <button class="tab" data-tab="voice">Voice</button>
+        <button class="tab" data-tab="phone">Phone &amp; calls</button>
         <button class="tab" data-tab="general">General</button>
       </div>
 
@@ -393,6 +407,52 @@
         <label class="field"><span>Claude command</span><input type="text" id="set-claude-path" placeholder="claude"></label>
         <p class="hint">Leave "Claude command" as <code>claude</code> unless Violet says it can't find it.</p>
       </div>
+
+      <div class="tab-panel" data-panel="phone" hidden>
+        <h3>Phone app</h3>
+        <label class="toggle"><input type="checkbox" id="set-phone-enabled"><span>Let my phone talk to Violet</span></label>
+        <p class="hint" id="phone-status">Off.</p>
+        <details class="setup-steps">
+          <summary>One-time setup (about 5 minutes)</summary>
+          <ol>
+            <li>Install <b>Tailscale</b> on this PC and on your iPhone (free, from tailscale.com and the App Store). Sign in to the same account on both.</li>
+            <li>Turn on the switch above.</li>
+            <li>Open PowerShell on this PC and run: <code class="copy">tailscale serve --bg 7777</code>. If it asks to enable HTTPS, follow its link and allow it.</li>
+            <li>Run <code class="copy">tailscale serve status</code> and copy the <b>https://…ts.net</b> address it shows.</li>
+            <li>On your iPhone, open that address in <b>Safari</b>, tap <b>Share → Add to Home Screen</b>, then open Violet from your home screen.</li>
+            <li>Tap <b>Pair a phone</b> below and type the code on your phone.</li>
+          </ol>
+          <p class="hint">Only devices signed in to your Tailscale account can reach it, and each phone also needs a pairing code.</p>
+        </details>
+        <div class="row-buttons">
+          <button class="btn" id="btn-phone-pair">Pair a phone</button>
+          <button class="btn ghost" id="btn-phone-newchat" title="Start a fresh conversation on the phone">New phone chat</button>
+        </div>
+        <div class="pair-code" id="phone-pair-code" hidden></div>
+        <div class="phone-devices" id="phone-devices"></div>
+
+        <h3>Phone calls</h3>
+        <label class="toggle"><input type="checkbox" id="set-calls-enabled"><span>Let Violet make phone calls for me</span></label>
+        <p class="hint">Violet only suggests a call; nothing dials until you tap <b>Call</b>. Every call starts with Violet saying it's an AI calling for you and asking if that's okay. Emergency numbers are blocked.</p>
+        <label class="field"><span>Your name</span><input type="text" id="set-caller-name" placeholder="Used in &quot;calling on behalf of …&quot;" maxlength="40"></label>
+        <label class="field field-stack"><span>Contacts</span><textarea id="set-contacts" rows="4" spellcheck="false" placeholder="One per line, like:&#10;Grandma: (916) 555-0142&#10;Tony's Pizza: 916-555-0199"></textarea></label>
+        <details class="setup-steps">
+          <summary>Twilio setup (phone line, about $1.15/month + about 1.4¢ per minute; free trial credit to start)</summary>
+          <ol>
+            <li>Sign up at twilio.com. On the trial, you can only call numbers you verify there (like your own).</li>
+            <li>Get a phone number in the Twilio Console (Phone Numbers → Buy a number, with Voice).</li>
+            <li>Copy your <b>Account SID</b> and <b>Auth Token</b> from the Console home page into the boxes below, plus your new number.</li>
+            <li>In PowerShell run: <code class="copy">tailscale funnel --bg --https=8443 7778</code>. This lets Twilio (only signed Twilio requests) reach Violet.</li>
+            <li>Paste your address with <b>:8443</b> into "Public address", like <code>https://your-pc.your-tailnet.ts.net:8443</code>, then tap <b>Check setup</b>.</li>
+          </ol>
+        </details>
+        <label class="field"><span>Account SID</span><input type="text" id="set-twilio-sid" placeholder="AC…" spellcheck="false" autocomplete="off"></label>
+        <label class="field"><span>Auth Token</span><input type="password" id="set-twilio-token" placeholder="Kept only on this PC" autocomplete="off"></label>
+        <label class="field"><span>Twilio number</span><input type="text" id="set-twilio-from" placeholder="+19165550100" spellcheck="false"></label>
+        <label class="field"><span>Public address</span><input type="text" id="set-calls-url" placeholder="https://your-pc.your-tailnet.ts.net:8443" spellcheck="false"></label>
+        <div class="row-buttons"><button class="btn" id="btn-calls-test">Check setup</button></div>
+        <p class="hint" id="calls-test-result"></p>
+      </div>
     </section>
 
         <!-- Composer -->
@@ -478,5 +538,6 @@
   <script src="v4.js"></script>
   <script src="v5.js"></script>
   <script src="v6.js"></script>
+  <script src="v7.js"></script>
 </body>
 </html>

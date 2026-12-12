@@ -1,3 +1,5 @@
-- Project mode can now use up to 3 folders at once, or "Everything on this PC"
-- Everything mode keeps Windows (System32), installed programs, boot files and private folders (passwords, keys, browser data) off-limits. Claude Code itself blocks them, not just Violet
-- Changes still never happen without you: every file change needs your Apply click
+- Phone app: talk to Violet from your iPhone anywhere (Settings → Phone & calls). Add it to your home screen; works privately through Tailscale
+- Talk mode on the phone: a free, hands-free back-and-forth conversation, like a call
+- Phone calls: Violet can call people and talk for you through Twilio. You confirm every call, and Violet always says up front that it's an AI
+- New "HUD" theme: a holographic look with a live reticle around the orb and status readouts
+- Fixed: the main project folder row looked broken in the sidebar
