@@ -1,5 +1,4 @@
-- Phone app: talk to Violet from your iPhone anywhere (Settings → Phone & calls). Add it to your home screen; works privately through Tailscale
-- Talk mode on the phone: a free, hands-free back-and-forth conversation, like a call
-- Phone calls: Violet can call people and talk for you through Twilio. You confirm every call, and Violet always says up front that it's an AI
-- New "HUD" theme: a holographic look with a live reticle around the orb and status readouts
-- Fixed: the main project folder row looked broken in the sidebar
+- Violet can call YOU for free: your iPhone rings with a real call screen through the free Linphone app (Settings → Phone & calls → "Violet calls you")
+- Say "call me when it's done" or "call me at 7 to wake me up" and Violet phones you and talks with you
+- "Call me now" button to test it, plus a Hang up button
+- Fixed: a rare startup race could skip the Phone & calls setup

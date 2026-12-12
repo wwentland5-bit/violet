@@ -431,7 +431,30 @@
         <div class="pair-code" id="phone-pair-code" hidden></div>
         <div class="phone-devices" id="phone-devices"></div>
 
-        <h3>Phone calls</h3>
+        <h3>Violet calls you (free)</h3>
+        <label class="toggle"><input type="checkbox" id="set-sip-enabled"><span>Let Violet call my phone</span></label>
+        <p class="hint">Your phone rings with a real call screen through the free <b>Linphone</b> app. Say "call me when it's done" or "call me at 7 to wake me up". Calls are free: they go over the internet, not your phone plan.</p>
+        <details class="setup-steps">
+          <summary>One-time setup (about 5 minutes)</summary>
+          <ol>
+            <li>Install <b>Linphone</b> on your iPhone (free, App Store). Open it and create a free account. That's <b>your</b> address, like <code>sip:wyatt@sip.linphone.org</code>.</li>
+            <li>Make a <b>second</b> free account for Violet at <code class="copy">https://subscribe.linphone.org</code> (any username, like wyatt-violet). Confirm its email.</li>
+            <li>Type Violet's username and password and your address below.</li>
+            <li>In Linphone on your phone: <b>Settings → Calls → Media encryption → None</b> (or turn off "mandatory"). Violet's calls use plain audio.</li>
+            <li>Allow Linphone's notifications so calls ring when the app is closed, then tap <b>Call me now</b>.</li>
+          </ol>
+          <p class="hint">Your PC must be on with Violet running (the old PC works great: no graphics card needed).</p>
+        </details>
+        <label class="field"><span>Violet's username</span><input type="text" id="set-sip-user" placeholder="wyatt-violet" spellcheck="false" autocomplete="off"></label>
+        <label class="field"><span>Violet's password</span><input type="password" id="set-sip-password" placeholder="Kept only on this PC" autocomplete="off"></label>
+        <label class="field"><span>Your address</span><input type="text" id="set-sip-callto" placeholder="sip:yourname@sip.linphone.org" spellcheck="false"></label>
+        <div class="row-buttons">
+          <button class="btn" id="btn-callme-now">Call me now</button>
+          <button class="btn ghost" id="btn-callme-hangup" hidden>Hang up</button>
+        </div>
+        <p class="hint" id="callme-status"></p>
+
+        <h3>Phone calls to other people</h3>
         <label class="toggle"><input type="checkbox" id="set-calls-enabled"><span>Let Violet make phone calls for me</span></label>
         <p class="hint">Violet only suggests a call; nothing dials until you tap <b>Call</b>. Every call starts with Violet saying it's an AI calling for you and asking if that's okay. Emergency numbers are blocked.</p>
         <label class="field"><span>Your name</span><input type="text" id="set-caller-name" placeholder="Used in &quot;calling on behalf of …&quot;" maxlength="40"></label>

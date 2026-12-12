@@ -57,6 +57,12 @@ contextBridge.exposeInMainWorld('violet', {
     action: (id, action) => ipcRenderer.invoke('calls:action', id, action),
     onEvent: (cb) => listen('call:event', cb)
   },
+  callMe: {
+    status: () => ipcRenderer.invoke('callme:status'),
+    now: (reason) => ipcRenderer.invoke('callme:now', reason),
+    hangup: () => ipcRenderer.invoke('callme:hangup'),
+    onEvent: (cb) => listen('call:me', cb)
+  },
   voice: {
     status: () => ipcRenderer.invoke('voice:status'),
     speak: (text, voiceId, speed) => ipcRenderer.invoke('voice:speak', { text, voiceId, speed }),

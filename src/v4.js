@@ -472,7 +472,9 @@ function setupV4() {
 
 // ---------- Startup (all versions, in order) ----------
 // Each step is isolated: one failing feature must not switch off the ones after it.
-initV2().catch((err) => console.error('init failed', err)).then(() => {
+// Wait until every script (v5-v7 too) has loaded before starting, so no setup step is skipped.
+const domReady = document.readyState === 'loading' ? new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true })) : Promise.resolve();
+domReady.then(() => initV2()).catch((err) => console.error('init failed', err)).then(() => {
   const steps = [
     ['v3', () => setupV3()],
     ['widgets', () => loadWidgets()],

@@ -7,13 +7,16 @@
   // ---------- Settings → Phone & calls ----------
   const FIELDS = [
     ['set-caller-name', 'callerName'], ['set-contacts', 'contacts'], ['set-twilio-sid', 'twilioSid'],
-    ['set-twilio-token', 'twilioToken'], ['set-twilio-from', 'twilioFrom'], ['set-calls-url', 'callsPublicUrl']
+    ['set-twilio-token', 'twilioToken'], ['set-twilio-from', 'twilioFrom'], ['set-calls-url', 'callsPublicUrl'],
+    ['set-sip-user', 'sipUser'], ['set-sip-password', 'sipPassword'], ['set-sip-callto', 'sipCallTo']
   ];
 
   function fillPhoneSettings() {
     if (!settings) return;
     $('set-phone-enabled').checked = !!settings.phoneEnabled;
     $('set-calls-enabled').checked = !!settings.callsEnabled;
+    $('set-sip-enabled').checked = !!settings.sipEnabled;
+    window.violet.callMe.status().then(showCallMe).catch(() => {});
     for (const [id, key] of FIELDS) { const el = $(id); if (el && document.activeElement !== el) el.value = settings[key] || ''; }
     refreshPhoneStatus();
   }
@@ -39,6 +42,16 @@
       box.append(row);
     }
     showPairCode(st.pairing);
+  }
+
+  const CALL_WORDS = { idle: '', connecting: 'Connecting to Linphone…', ringing: 'Ringing your phone…', talking: 'On the call with you.', ended: 'Call ended.' };
+  function showCallMe(st, e) {
+    if (!st) return;
+    const out = $('callme-status');
+    if (e && e.type === 'call-ended') out.textContent = e.error ? e.error : 'Call ended.';
+    else if (st.active) out.textContent = CALL_WORDS[st.state] || '';
+    else if (!out.textContent || out.textContent.startsWith('Calling')) out.textContent = st.configured ? 'Ready.' : 'Fill in the three boxes above.';
+    $('btn-callme-hangup').hidden = !st.active;
   }
 
   let pairTimer = null;
@@ -75,6 +88,20 @@
       showPairCode((await window.violet.phone.pair()).pairing);
     });
     $('btn-phone-newchat').addEventListener('click', async () => { await window.violet.phone.newChat(); toast('Your phone starts a fresh conversation next time.'); });
+    // ---- Violet calls you (Linphone) ----
+    $('set-sip-enabled').addEventListener('change', (e) => saveSettings({ sipEnabled: e.target.checked }));
+    $('btn-callme-now').addEventListener('click', async () => {
+      if (!settings.sipEnabled) { toast('Turn on "Let Violet call my phone" first.'); return; }
+      $('callme-status').textContent = 'Calling your phone…';
+      const r = await window.violet.callMe.now();
+      if (!r.ok) $('callme-status').textContent = r.error;
+    });
+    $('btn-callme-hangup').addEventListener('click', () => window.violet.callMe.hangup());
+    window.violet.callMe.onEvent((e) => {
+      if (e.error && !e.status) { toast(e.error, 6000); return; }
+      showCallMe(e.status, e);
+      if (e.type === 'call-ended' && e.error) toast(`Violet couldn't call you: ${e.error}`, 7000);
+    });
     $('btn-calls-test').addEventListener('click', async () => {
       const out = $('calls-test-result');
       out.textContent = 'Checking…';

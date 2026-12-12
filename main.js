@@ -30,6 +30,7 @@ const { Reminders } = require('./reminders');
 const { Updater } = require('./updater');
 const { PhoneServer } = require('./remote');
 const { CallManager } = require('./calls');
+const { SipCaller } = require('./sipcall');
 
 // ---------- Paths ----------
 // Everything user-editable lives in %APPDATA%\Violet so it survives updates.
@@ -155,6 +156,13 @@ const DEFAULT_SETTINGS = {
   callerName: '',                 // "calling on behalf of …"
   contacts: '',                   // one per line: Name: number
   callModel: 'haiku',             // fast model keeps phone pauses short
+  // Free calls to YOU through Linphone (Violet's own free sip.linphone.org account)
+  sipEnabled: false,
+  sipUser: '',                    // Violet's Linphone username
+  sipPassword: '',                // stays in settings.json on this PC only
+  sipDomain: 'sip.linphone.org',
+  sipServer: '',                  // optional host:port override; empty = look it up
+  sipCallTo: '',                  // YOUR Linphone address, e.g. sip:wyatt@sip.linphone.org
   // v4.5: automatic updates from GitHub Releases
   updateRepo: '',          // "your-github-username" or "username/repo"; empty = use the repo GitHub baked in (wwentland5-bit/violet)
   autoUpdate: true,        // check + download updates in the background
@@ -198,6 +206,7 @@ let dashboard = null;
 let reminders = null;
 let phone = null;   // PhoneServer
 let calls = null;   // CallManager
+let sip = null;     // SipCaller (Violet calls you for free)
 let updater = null;
 let whatsNew = null;   // {version, notes} shown once after an update
 let embedsReady = false;
@@ -236,6 +245,7 @@ function buildInstructions(deep) {
   if (memory) text += '\n\n' + memory.promptBlock(settings.memoryAuto);
   if (projects && projects.active) text += '\n\n' + projects.promptBlock();
   if (calls) text += '\n\n' + calls.promptBlock();
+  text += '\n\n' + callMeBlock();
   if (deep) text += DEEP_INSTRUCTIONS;
   return text;
 }
@@ -824,8 +834,8 @@ try { phoneChat = JSON.parse(fs.readFileSync(path.join(USER_DIR, 'phone-chat.jso
 /** Remove Violet's action tags so the phone shows/speaks clean text. */
 function stripTags(t) {
   return String(t || '')
-    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call)\b[^>]*\/>/gi, '')
+    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme)\b[^>]*\/>/gi, '')
     .replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -872,10 +882,35 @@ async function runPhoneChat(text, onText) {
   if (newReminders.length) send('reminder:added', newReminders);
   dashboard.applyTags(full, (b) => send('dashboard:blocked', b)).catch(() => {});
   const cards = calls ? calls.extract(full) : [];
+  applyCallMe(full);
   phoneChat.sessionId = phoneBridge.sessionId || phoneChat.sessionId;
   phoneChat.messages = [...(phoneChat.messages || []), { role: 'user', text, at: Date.now() }, { role: 'assistant', text: stripTags(full), at: Date.now() }].slice(-60);
   try { fs.writeFileSync(PHONE_CHAT_FILE(), JSON.stringify(phoneChat)); } catch { /* best effort */ }
   return { text: stripTags(full), error: res.error && !full ? res.error : null, cards };
+}
+
+// ---------- Violet calls YOU (free, Linphone) ----------
+function callMeBlock() {
+  const ready = settings.sipEnabled && sip && sip.configured();
+  return 'CALLING THE USER: you can ring the user\'s own phone (a free Linphone call) and talk with them. ' +
+    'Do it right now only when they ask ("call me", "call me when you\'re done"): put at the END of your reply ' +
+    '<violet_callme reason="first sentence you will say when they pick up">private notes for the call</violet_callme>. ' +
+    'For a call at a later time, use a reminder with "callMe":true instead. Never mention the tags.' +
+    (ready ? '' : ' (Not set up yet: if they ask, say to open Settings → Phone & calls → "Violet calls you".)');
+}
+const CALLME_RE = /<violet_callme\b([^>]*)>([\s\S]*?)<\/violet_callme>|<violet_callme\b([^>]*)\/>/i;
+/** Place a call to you if the reply asked for one. */
+function applyCallMe(text) {
+  const m = CALLME_RE.exec(text || '');
+  if (!m) return;
+  const attrs = m[1] || m[3] || '';
+  const reason = ((/reason="([^"]*)"/i.exec(attrs) || [])[1] || '').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  callMeNow(reason, m[2] || '');
+}
+function callMeNow(reason, context) {
+  if (!sip || !settings.sipEnabled) { send('call:me', { error: 'Turn on "Violet calls you" in Settings → Phone & calls first.' }); return Promise.resolve(false); }
+  // Short delay so Violet finishes speaking on the PC before your phone rings
+  return new Promise((resolve) => setTimeout(() => sip.callMe(reason, context).then(() => resolve(true), (err) => { send('call:me', { error: err.message }); resolve(false); }), 1500));
 }
 
 function startRemoteServers() {
@@ -971,6 +1006,7 @@ function setupIpc() {
       // Phone calls Violet proposed (nothing dials until you tap Call)
       const callCards = calls ? calls.extract(res.text) : [];
       if (callCards.length) emit({ type: 'calls', calls: callCards });
+      applyCallMe(res.text);
       chats.setSession(bridge.sessionId);
       emit({ type: 'done', stopped: !!res.stopped });
       send('chats:changed');
@@ -1081,6 +1117,13 @@ function setupIpc() {
       return { ok: true };
     } catch (err) { return { ok: false, error: err.message }; }
   });
+  // Violet calls you (Linphone)
+  ipcMain.handle('callme:status', () => sip.status());
+  ipcMain.handle('callme:now', async (_e, reason) => {
+    try { await sip.callMe(String(reason || 'This is a test call. Can you hear me okay?').slice(0, 300)); return { ok: true }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('callme:hangup', () => { sip.hangup(); return { ok: true }; });
   ipcMain.handle('dashboard:open', (_e, url) => { if (typeof url === 'string' && /^https?:\/\//i.test(url)) browser.open(url); });
 
   // ---------- Window ----------
@@ -1377,6 +1420,18 @@ if (!app.requestSingleInstanceLock()) {
         }
       }
     });
+    sip = new SipCaller({
+      getSettings: () => settings,
+      speakFile: speakToFile,
+      transcribe: (wav) => voice.transcribe(wav, { modelId: settings.sttModel, lang: settings.sttLang }),
+      think: (prompt) => thinkOnce(prompt, settings.callModel || 'haiku'),
+      onEvent: (e) => {
+        send('call:me', e);
+        if (e.type === 'call-ended' && e.error && Notification.isSupported()) {
+          new Notification({ title: 'Violet couldn\'t call you', body: e.error }).show();
+        }
+      }
+    });
     phone = new PhoneServer({
       getSettings: () => settings, saveSettings,
       chat: runPhoneChat,
@@ -1398,6 +1453,8 @@ if (!app.requestSingleInstanceLock()) {
           n.show();
         }
         send('reminder:due', r);
+        // "Call me at 7": ring your phone too (skip if the PC was off and it's long overdue)
+        if (r.callMe && !r.late) callMeNow(`It's time: ${r.text}.`, `This is a scheduled call the user asked for. Reminder: ${r.text}`);
       }
     });
     ide = new IdeManager({

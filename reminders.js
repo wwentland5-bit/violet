@@ -72,12 +72,13 @@ class Reminders {
 
   upcoming() { return this.data.items.filter(r => !r.done).sort((a, b) => a.at - b.at); }
 
-  add(text, at) {
+  add(text, at, opts = {}) {
     text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
     at = Number(at);
     if (!text || !Number.isFinite(at)) throw new Error('A reminder needs text and a time.');
     if (at < Date.now() - 60000) throw new Error('That time already passed.');
     const r = { id: `r${this.data.nextId++}`, text, at, done: false, created: Date.now() };
+    if (opts.callMe) r.callMe = true; // Violet phones you (Linphone) instead of only a notification
     this.data.items.push(r);
     // Keep the file small: drop old finished reminders
     this.data.items = this.data.items.filter(x => !x.done || Date.now() - x.at < 7 * 86400000);
@@ -117,7 +118,7 @@ class Reminders {
           // "2026-11-15T17:30" is read as LOCAL time (no Z), which is what we want
           at = new Date(String(c.at)).getTime();
         }
-        if (Number.isFinite(at)) added.push(this.add(c.text, at));
+        if (Number.isFinite(at)) added.push(this.add(c.text, at, { callMe: c.callMe === true }));
       } catch { /* ignore broken reminder blocks */ }
     }
     return added;
@@ -129,7 +130,7 @@ class Reminders {
     return `Current local date and time: ${now.toLocaleString()} (${Intl.DateTimeFormat().resolvedOptions().timeZone}).\n` +
       'If the user asks to be reminded of something, add at the END of your reply: ' +
       '<violet_reminder>{"text":"Call mom","at":"YYYY-MM-DDTHH:MM"}</violet_reminder> (local time, no timezone suffix) ' +
-      'or {"text":"Stretch","in_minutes":20}. Confirm the time in plain words. Never mention the tag.\n' +
+      'or {"text":"Stretch","in_minutes":20}. Add "callMe":true when they want you to CALL them at that time (e.g. "call me at 7 to wake me up"). Confirm the time in plain words. Never mention the tag.\n' +
       `Upcoming reminders:\n${list}`;
   }
 }
