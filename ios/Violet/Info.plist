@@ -12,6 +12,14 @@
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
   <key>LSRequiresIPhoneOS</key><true/>
+  <!-- violet://connect?host=…&code=… (the QR code on your PC opens the app) -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>com.wentland.violet.connect</string>
+      <key>CFBundleURLSchemes</key><array><string>violet</string></array>
+    </dict>
+  </array>
   <key>UILaunchScreen</key>
   <dict>
     <key>UIColorName</key><string>LaunchBG</string>

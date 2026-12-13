@@ -97,6 +97,27 @@ final class MainViewController: UIViewController {
         load(url)
     }
 
+    /// violet://connect?host=desktop-1gf5zqe.tail2f8439.ts.net&code=123456
+    /// Saves the address and opens the phone app with the pairing code, which pairs by itself.
+    func handleConnectLink(_ link: URL) {
+        let items = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let value = { (name: String) in items.first(where: { $0.name == name })?.value ?? "" }
+        guard let base = Store.normalized(value("host")) else { return }
+        let code = value("code").filter(\.isNumber)
+        Store.url = base
+        loadViewIfNeeded()
+        var c = URLComponents(url: base, resolvingAgainstBaseURL: false)!
+        if code.count == 6 { c.queryItems = [URLQueryItem(name: "pair", value: code)] }
+        if let target = c.url {
+            loadedURL = base
+            setupView.isHidden = true
+            offlineView.isHidden = true
+            webView.isHidden = false
+            webView.load(URLRequest(url: target, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        }
+    }
+
     private func showSetup() {
         UIApplication.shared.isIdleTimerDisabled = false
         setupView.prefill(Store.url)

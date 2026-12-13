@@ -33,6 +33,7 @@ const { PhoneServer } = require('./remote');
 const { CallManager } = require('./calls');
 const { SipCaller } = require('./sipcall');
 const { ScreenShare } = require('./screenshare');
+const { execFile } = require('child_process');
 
 // ---------- Paths ----------
 // Everything user-editable lives in %APPDATA%\Violet so it survives updates.
@@ -906,6 +907,54 @@ async function runPhoneChat(text, onText) {
   return { text: stripTags(full), error: res.error && !full ? res.error : null, cards };
 }
 
+// ---------- Tailscale: find this PC's address, make sure the phone app is served ----------
+const TAILSCALE_PATHS = ['tailscale', 'C:\\Program Files\\Tailscale\\tailscale.exe', '/usr/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale'];
+function runTailscale(args) {
+  return new Promise((resolve, reject) => {
+    const tryAt = (i) => {
+      if (i >= TAILSCALE_PATHS.length) { reject(new Error('Tailscale isn\'t installed on this PC (or not in the usual place).')); return; }
+      execFile(TAILSCALE_PATHS[i], args, { timeout: 15000, windowsHide: true }, (err, stdout, stderr) => {
+        if (err && (err.code === 'ENOENT' || err.code === 'EACCES')) return tryAt(i + 1);
+        if (err) return reject(new Error((stderr || stdout || err.message).trim().split('\n').slice(0, 4).join(' ')));
+        resolve(stdout);
+      });
+    };
+    tryAt(0);
+  });
+}
+/**
+ * Everything the phone needs to connect: this PC's Tailscale name, whether the
+ * phone app is being served on it (turns Serve on if not), and a fresh pairing code.
+ */
+async function phoneConnectInfo() {
+  const out = { host: '', serving: false, error: '', pairing: null };
+  try {
+    const st = JSON.parse(await runTailscale(['status', '--json']));
+    if (st.BackendState && st.BackendState !== 'Running') throw new Error('Tailscale is installed but not connected. Open Tailscale and sign in.');
+    out.host = String((st.Self && st.Self.DNSName) || '').replace(/\.$/, '');
+    if (!out.host) throw new Error('Tailscale didn\'t report this PC\'s name. Turn on MagicDNS in the Tailscale admin page.');
+    // Is port 443 already pointing at Violet's phone server?
+    const port = settings.phonePort || 7777;
+    let serveText = '';
+    try { serveText = await runTailscale(['serve', 'status']); } catch { /* treat as not serving */ }
+    out.serving = serveText.includes(`127.0.0.1:${port}`) || serveText.includes(`localhost:${port}`);
+    if (!out.serving) {
+      try {
+        await runTailscale(['serve', '--bg', String(port)]);
+        out.serving = true;
+      } catch (err) {
+        out.error = /not enabled|visit/i.test(err.message)
+          ? 'Tailscale Serve needs a one-time OK. Run this in PowerShell and open the link it prints: tailscale serve --bg ' + port
+          : `Couldn't start Tailscale Serve: ${err.message}`;
+      }
+    }
+  } catch (err) {
+    out.error = err.message;
+  }
+  if (phone && settings.phoneEnabled) out.pairing = phone.newPairingCode().pairing;
+  return out;
+}
+
 // ---------- Phone sees / controls this PC ----------
 const PHONE_KICK_KEY = 'CommandOrControl+Alt+End';
 function phoneScreenActive() {
@@ -1148,6 +1197,7 @@ function setupIpc() {
   // Phone app
   ipcMain.handle('phone:status', () => ({ ...phone.status(), enabled: !!settings.phoneEnabled }));
   ipcMain.handle('phone:pair', () => phone.newPairingCode());
+  ipcMain.handle('phone:connect-info', () => phoneConnectInfo());
   ipcMain.handle('phone:remove-device', (_e, id) => phone.removeDevice(String(id || '')));
   ipcMain.handle('phone:new-chat', () => { phoneChat = { sessionId: null, messages: [] }; try { fs.writeFileSync(PHONE_CHAT_FILE(), JSON.stringify(phoneChat)); } catch { /* ok */ } return { ok: true }; });
   // Calls

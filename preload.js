@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('violet', {
   phone: {
     status: () => ipcRenderer.invoke('phone:status'),
     pair: () => ipcRenderer.invoke('phone:pair'),
+    connectInfo: () => ipcRenderer.invoke('phone:connect-info'),
     removeDevice: (id) => ipcRenderer.invoke('phone:remove-device', id),
     newChat: () => ipcRenderer.invoke('phone:new-chat'),
     onEvent: (cb) => listen('phone:event', cb)

@@ -459,5 +459,13 @@
   }
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  if (token) start(); else show('pair');
+
+  // Opened from the PC's QR code (?pair=123456): pair by itself, then tidy the address bar.
+  const autoCode = (new URLSearchParams(location.search).get('pair') || '').replace(/\D/g, '');
+  if (autoCode) history.replaceState(null, '', location.pathname);
+  if (autoCode.length === 6 && !token) {
+    show('pair');
+    $('pair-code').value = autoCode;
+    $('pair-form').requestSubmit();
+  } else if (token) start(); else show('pair');
 })();

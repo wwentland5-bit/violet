@@ -1,1 +1,2 @@
-- Ready for the new Violet iPhone app: haptic taps in the screen view, keeps your phone awake while you control your PC, and "Change address" on the pairing screen
+- New: "Connect iPhone app" in Settings → Phone & calls shows a QR code. Scan it with your iPhone camera and the Violet app connects and pairs by itself
+- Violet finds this PC's Tailscale address on its own and turns on Tailscale Serve for the phone app if it's off

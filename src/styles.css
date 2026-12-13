@@ -1406,3 +1406,16 @@ body.hud .dash-state { margin-top: 48px; }
   cursor: pointer; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brain-badge[hidden] { display: none; }
 @media (max-width: 520px) { .brain-choice { grid-template-columns: 1fr; } }
+
+/* ---------- One-scan iPhone connect (QR) ---------- */
+.phone-qr { display: flex; gap: 16px; align-items: center; margin: 12px 0; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.phone-qr[hidden] { display: none; }
+.phone-qr-img { flex: none; line-height: 0; border-radius: 10px; overflow: hidden; }
+.phone-qr-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.phone-qr-text span { color: var(--muted); font-size: 13px; }
+.phone-qr-host { font-family: ui-monospace, Consolas, monospace; word-break: break-all; color: var(--text) !important; }
+#phone-qr-error.bad { color: #ff8a8a; }
+/* The settings panel shrinks icons; the QR code must stay full size and square */
+.phone-qr .phone-qr-img svg { width: 200px !important; height: 200px !important; max-width: none !important; display: block; fill: initial; stroke: none; }
+.phone-qr .phone-qr-img svg path { fill: #0d0a1a !important; stroke: none !important; }
+.phone-qr .phone-qr-img svg rect { fill: #ffffff !important; stroke: none !important; }

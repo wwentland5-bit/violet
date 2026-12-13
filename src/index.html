@@ -478,9 +478,20 @@
           <p class="hint">Only devices signed in to your Tailscale account can reach it, and each phone also needs a pairing code.</p>
         </details>
         <div class="row-buttons">
-          <button class="btn" id="btn-phone-pair">Pair a phone</button>
+          <button class="btn" id="btn-phone-qr">Connect iPhone app</button>
+          <button class="btn ghost" id="btn-phone-pair">Pair with a code</button>
           <button class="btn ghost" id="btn-phone-newchat" title="Start a fresh conversation on the phone">New phone chat</button>
         </div>
+        <div class="phone-qr" id="phone-qr" hidden>
+          <div class="phone-qr-img" id="phone-qr-img"></div>
+          <div class="phone-qr-text">
+            <b>Scan with your iPhone camera</b>
+            <span>The Violet app opens, connects and pairs by itself.</span>
+            <span class="phone-qr-host" id="phone-qr-host"></span>
+            <span class="phone-qr-left" id="phone-qr-left"></span>
+          </div>
+        </div>
+        <p class="hint bad" id="phone-qr-error" hidden></p>
         <div class="pair-code" id="phone-pair-code" hidden></div>
         <div class="phone-devices" id="phone-devices"></div>
 
@@ -624,6 +635,7 @@
   <script src="v5.js"></script>
   <script src="v6.js"></script>
   <script src="v7.js"></script>
+  <script src="qr.js"></script>
   <script src="v8.js"></script>
 </body>
 </html>

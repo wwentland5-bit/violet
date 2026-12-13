@@ -18,6 +18,13 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         self.window = window
         return true
     }
+
+    /// The iPhone camera scanned the QR code on your PC: violet://connect?host=…&code=123456
+    func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+        guard url.scheme?.lowercased() == "violet" else { return false }
+        (window?.rootViewController as? MainViewController)?.handleConnectLink(url)
+        return true
+    }
 }
 
 /// Colors that match the web app (mobile/app.css).

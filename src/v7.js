@@ -88,6 +88,33 @@
       if (!settings.phoneEnabled) { toast('Turn on "Let my phone talk to Violet" first.'); return; }
       showPairCode((await window.violet.phone.pair()).pairing);
     });
+    // ---- One-scan connect for the iPhone app ----
+    let qrTimer = null;
+    $('btn-phone-qr').addEventListener('click', async () => {
+      if (!settings.phoneEnabled) { await saveSettings({ phoneEnabled: true }); $('set-phone-enabled').checked = true; await new Promise(r => setTimeout(r, 500)); }
+      const btn = $('btn-phone-qr');
+      btn.disabled = true; btn.textContent = 'Checking Tailscale…';
+      let info;
+      try { info = await window.violet.phone.connectInfo(); } finally { btn.disabled = false; btn.textContent = 'Connect iPhone app'; }
+      const err = $('phone-qr-error');
+      err.hidden = !info.error; err.textContent = info.error || '';
+      if (info.host && !info.pairing && !info.error) { err.hidden = false; err.textContent = 'The phone connection is still starting. Click again in a second.'; }
+      if (!info.host || !info.pairing) { $('phone-qr').hidden = true; return; }
+      const link = `violet://connect?host=${encodeURIComponent(info.host)}&code=${info.pairing.code}`;
+      $('phone-qr-img').innerHTML = window.VioletQR.svg(link, { size: 200 });
+      $('phone-qr-host').textContent = info.host;
+      $('phone-qr').hidden = false;
+      $('phone-pair-code').hidden = true;
+      clearInterval(qrTimer);
+      const tick = () => {
+        const left = Math.max(0, Math.round((info.pairing.expires - Date.now()) / 1000));
+        if (!left) { $('phone-qr').hidden = true; clearInterval(qrTimer); return; }
+        $('phone-qr-left').textContent = `Works for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      };
+      tick();
+      qrTimer = setInterval(tick, 1000);
+      setTimeout(refreshPhoneStatus, 400);
+    });
     $('btn-phone-newchat').addEventListener('click', async () => { await window.violet.phone.newChat(); toast('Your phone starts a fresh conversation next time.'); });
     // ---- Phone sees / controls this PC ----
     $('set-phone-screen').addEventListener('change', async (e) => {
