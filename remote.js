@@ -127,7 +127,8 @@ class PhoneServer {
     if (!file.startsWith(MOBILE_DIR) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return this.json(res, 404, { error: 'Not found' });
     res.writeHead(200, {
       'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream',
-      'Cache-Control': name === 'sw.js' || name === 'index.html' ? 'no-cache' : 'max-age=3600',
+      // Always check for a newer copy: when the PC updates, the phone gets the new screens right away
+      'Cache-Control': /\.(png|webmanifest)$/.test(name) ? 'max-age=3600' : 'no-cache',
       'X-Content-Type-Options': 'nosniff',
       ...(name === 'index.html' ? {
         'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",

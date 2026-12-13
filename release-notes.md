@@ -1,2 +1,1 @@
-- New: Make my prompt. Say what you like in your own words and Violet writes the instructions it follows (Settings → Prompts, or the sparkle button in the phone app). Shared between PC and phone
-- New: animated themes in the phone app: Violet, Nebula, Synthwave, Arc reactor, Aurora, or Match my PC (sparkle button)
+- Fixed: the phone app now picks up new features as soon as your PC updates (it could keep old screens for up to an hour)
