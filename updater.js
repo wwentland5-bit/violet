@@ -15,7 +15,7 @@ const { autoUpdater } = require('electron-updater');
 const fs = require('fs');
 const path = require('path');
 
-const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
+const CHECK_EVERY_MS = 60 * 60 * 1000;   // hourly, so the phone app gets new features soon
 const FIRST_CHECK_MS = 60 * 1000;
 const IDLE_CHECK_MS = 60 * 1000;
 

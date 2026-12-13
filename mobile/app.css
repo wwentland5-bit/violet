@@ -255,3 +255,6 @@ body[data-theme="aurora"] .phone-bg b { inset: -20% -40% auto; height: 70%; top:
 .sheet-row .btn-primary { width: auto; }
 body[data-theme="synthwave"] .phone-bg b { bottom: 18%; width: 38vmin; height: 38vmin; margin-left: -19vmin; opacity: .32; }
 body[data-theme="synthwave"] .phone-bg i { height: 30%; }
+.pc-update { display: flex; align-items: center; gap: 10px; }
+.pc-update span { flex: 1; color: var(--text); font-size: 15px; }
+.pc-update .btn-soft { flex: none; padding: 0 14px; }

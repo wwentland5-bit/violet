@@ -1582,6 +1582,12 @@ if (!app.requestSingleInstanceLock()) {
       screenShare,
       personal: { get: personalPromptInfo, make: makePersonalPrompt, save: savePersonalPrompt },
       themeName: () => settings.theme,
+      // Phone → "Update Violet on my PC"
+      pcUpdate: {
+        state: () => ({ version: app.getVersion(), ...(updater ? updater.state : {}) }),
+        check: async () => ({ version: app.getVersion(), ...(updater ? await updater.check(true) : {}) }),
+        install: () => (updater ? updater.install(true) : false)
+      },
       getSettings: () => settings, saveSettings,
       chat: runPhoneChat,
       transcribe: (wav) => voice.transcribe(wav, { modelId: settings.sttModel, lang: settings.sttLang }),

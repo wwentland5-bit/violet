@@ -1,1 +1,2 @@
-- Fixed: the phone app now picks up new features as soon as your PC updates (it could keep old screens for up to an hour)
+- New: update Violet on your PC from your phone (sparkle button → Violet on your PC → Check / Install now). Violet restarts and your phone reconnects
+- Violet checks for updates every hour instead of every 4 hours

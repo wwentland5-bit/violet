@@ -204,6 +204,21 @@ class PhoneServer {
       } catch (err) { return this.json(res, 500, { error: err.message }); }
     }
 
+    // ----- Update Violet on the PC from the phone -----
+    if (p === '/api/pc-update' && req.method === 'GET') {
+      if (!this.pcUpdate) return this.json(res, 404, { error: 'Not available.' });
+      return this.json(res, 200, this.pcUpdate.state());
+    }
+    if (p === '/api/pc-update/check' && req.method === 'POST') {
+      if (!this.pcUpdate) return this.json(res, 404, { error: 'Not available.' });
+      return this.json(res, 200, await this.pcUpdate.check());
+    }
+    if (p === '/api/pc-update/install' && req.method === 'POST') {
+      if (!this.pcUpdate) return this.json(res, 404, { error: 'Not available.' });
+      const ok = this.pcUpdate.install();
+      return this.json(res, ok ? 200 : 409, ok ? { ok: true } : { error: 'No update is ready to install yet.' });
+    }
+
     // ----- "Make my prompt" (shared with the PC app) -----
     if (p === '/api/prompt' && req.method === 'GET') {
       if (!this.personal) return this.json(res, 404, { error: 'Not available.' });

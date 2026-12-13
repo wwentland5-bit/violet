@@ -45,6 +45,7 @@
     $('pz').hidden = false; $('pz-scrim').hidden = false;
     requestAnimationFrame(() => { $('pz').classList.add('open'); $('pz-scrim').classList.add('open'); });
     loadPrompt();
+    loadPcUpdate();
   }
   function closeSheet() {
     $('pz').classList.remove('open'); $('pz-scrim').classList.remove('open');
@@ -54,6 +55,41 @@
   $('btn-personalize').addEventListener('click', openSheet);
   $('pz-close').addEventListener('click', closeSheet);
   $('pz-scrim').addEventListener('click', closeSheet);
+
+  // ---------- Update Violet on the PC ----------
+  let pcuPoll = null;
+  function showPcUpdate(st) {
+    const btn = $('pcu-btn');
+    const v = `Violet ${st.current || st.version || ''}`.trim();  // current = installed; version = the new one when ready
+    btn.hidden = false; btn.disabled = false;
+    if (st.state === 'ready') { $('pcu-text').textContent = `${v} · ${st.version || 'new version'} is ready`; btn.textContent = 'Install now'; btn.dataset.act = 'install'; }
+    else if (st.state === 'downloading') { $('pcu-text').textContent = `${v} · downloading update ${st.percent || 0}%`; btn.hidden = true; }
+    else if (st.state === 'checking') { $('pcu-text').textContent = `${v} · checking…`; btn.hidden = true; }
+    else if (st.state === 'error') { $('pcu-text').textContent = `${v} · ${st.message || 'update check failed'}`; btn.textContent = 'Try again'; btn.dataset.act = 'check'; }
+    else { $('pcu-text').textContent = `${v} · up to date`; btn.textContent = 'Check for updates'; btn.dataset.act = 'check'; }
+    clearTimeout(pcuPoll);
+    if (['checking', 'downloading'].includes(st.state) && !$('pz').hidden) pcuPoll = setTimeout(loadPcUpdate, 1500);
+  }
+  async function loadPcUpdate() {
+    try {
+      const res = await app.api('/api/pc-update');
+      if (!res.ok) { $('pcu-text').textContent = 'Restart Violet on your PC once to turn this on.'; $('pcu-btn').hidden = true; return; }
+      showPcUpdate(await res.json());
+    } catch { $('pcu-text').textContent = 'Can\'t reach your PC.'; }
+  }
+  $('pcu-btn').addEventListener('click', async () => {
+    const btn = $('pcu-btn'); btn.disabled = true;
+    if (btn.dataset.act === 'install') {
+      $('pcu-text').textContent = 'Installing. Violet restarts on your PC; this app reconnects in about 30 seconds.';
+      btn.hidden = true;
+      try { await app.api('/api/pc-update/install', { method: 'POST' }); } catch { /* the PC is restarting */ }
+      setTimeout(() => location.reload(), 35000);
+      return;
+    }
+    $('pcu-text').textContent = 'Checking…';
+    try { showPcUpdate(await (await app.api('/api/pc-update/check', { method: 'POST' })).json()); }
+    catch { $('pcu-text').textContent = 'Can\'t reach your PC.'; btn.disabled = false; }
+  });
 
   // ---------- My prompt ----------
   const status = (t, bad) => { $('pz-status').textContent = t || ''; $('pz-status').classList.toggle('bad', !!bad); };
