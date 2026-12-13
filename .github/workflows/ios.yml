@@ -9,7 +9,7 @@ on:
       version:
         description: "App version (like 1.0.0)"
         required: true
-        default: "1.0.0"
+        default: "1.0.2"
   push:
     branches: [main]
     paths: ["ios/**", ".github/workflows/ios.yml"]
@@ -60,6 +60,17 @@ jobs:
           plutil -p "$APP/Info.plist" | grep -E "CFBundleShortVersionString|CFBundleIdentifier|MinimumOSVersion"
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
+          # Placeholder (ad-hoc) signature: some signers refuse apps with no
+          # signature at all. Your signer replaces this with your own.
+          cat > ent.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>get-task-allow</key><false/></dict></plist>
+          PLIST
+          sed -i '' 's/^          //' ent.plist
+          xattr -cr out/Payload/Violet.app
+          codesign --force --sign - --entitlements ent.plist --timestamp=none out/Payload/Violet.app
+          codesign -dv out/Payload/Violet.app 2>&1 | head -5
           (cd out && zip -qry "../Violet-${{ steps.v.outputs.version }}-unsigned.ipa" Payload)
           ls -la *.ipa
 
