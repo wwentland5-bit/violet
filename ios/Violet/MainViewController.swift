@@ -63,7 +63,7 @@ final class MainViewController: UIViewController {
         let bridge = config.userContentController
         bridge.add(WeakHandler(self), name: "violet")           // window.webkit.messageHandlers.violet
         // Let the web app know it's inside the native app
-        bridge.addUserScript(WKUserScript(source: "window.VioletNative = { version: '1.0.0' };",
+        bridge.addUserScript(WKUserScript(source: "window.VioletNative = { version: '\(Updater.currentVersion)' };",
                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
 
         webView = WKWebView(frame: .zero, configuration: config)
@@ -102,6 +102,25 @@ final class MainViewController: UIViewController {
     private func connect(to url: URL) {
         Store.url = url
         load(url)
+    }
+
+    /// The ⚙ menu inside the app.
+    private func showAppSettings() {
+        let host = Store.url?.host ?? "not set"
+        let sheet = UIAlertController(title: "Violet \(Updater.currentVersion)",
+                                      message: "Connected to \(host)", preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: "Check for updates", style: .default) { [weak self] _ in
+            guard let self else { return }
+            Updater.check(from: self, force: true)
+        })
+        sheet.addAction(UIAlertAction(title: "Reload", style: .default) { [weak self] _ in self?.reload() })
+        sheet.addAction(UIAlertAction(title: "Change PC address", style: .default) { [weak self] _ in self?.showSetup() })
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        if let pop = sheet.popoverPresentationController {   // iPad
+            pop.sourceView = view
+            pop.sourceRect = CGRect(x: view.bounds.maxX - 60, y: view.safeAreaInsets.top + 30, width: 1, height: 1)
+        }
+        present(sheet, animated: true)
     }
 
     /// violet://connect?host=desktop-1gf5zqe.tail2f8439.ts.net&code=123456
@@ -166,6 +185,7 @@ final class MainViewController: UIViewController {
         // Screen view open → don't let the phone dim and lock while you control the PC
         if let awake = msg["keepAwake"] as? Bool { UIApplication.shared.isIdleTimerDisabled = awake }
         if msg["changeAddress"] as? Bool == true { showSetup() }
+        if msg["openSettings"] as? Bool == true { showAppSettings() }
     }
 }
 

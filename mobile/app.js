@@ -43,6 +43,11 @@
   const nativeBridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.violet;
   function native(msg) { try { if (nativeBridge) nativeBridge.postMessage(msg); } catch (_) { /* plain browser */ } }
   if (nativeBridge) {
+    // ⚙ in the header opens the iPhone app's own settings (iOS app 1.3.0+)
+    const gear = document.getElementById('btn-app-settings');
+    const v = (window.VioletNative && window.VioletNative.version) || '0';
+    const [maj, min] = v.split('.').map(Number);
+    if (gear && (maj > 1 || (maj === 1 && min >= 3))) { gear.hidden = false; gear.addEventListener('click', () => native({ openSettings: true })); }
     const b = document.getElementById('pair-change');
     if (b) { b.hidden = false; b.addEventListener('click', () => native({ changeAddress: true })); }
   }
