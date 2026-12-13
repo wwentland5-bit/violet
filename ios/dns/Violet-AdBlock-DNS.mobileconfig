@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>DNSSettings</key>
+			<dict>
+				<key>DNSProtocol</key>
+				<string>HTTPS</string>
+				<key>ServerURL</key>
+				<string>https://dns.adguard-dns.com/dns-query</string>
+			</dict>
+			<key>OnDemandRules</key>
+			<array>
+				<dict>
+					<key>Action</key>
+					<string>EvaluateConnection</string>
+					<key>ActionParameters</key>
+					<array>
+						<dict>
+							<key>DomainAction</key>
+							<string>NeverConnect</string>
+							<key>Domains</key>
+							<array>
+								<string>ts.net</string>
+								<string>tailscale.net</string>
+								<string>tailscale.com</string>
+							</array>
+						</dict>
+					</array>
+				</dict>
+				<dict>
+					<key>Action</key>
+					<string>Connect</string>
+				</dict>
+			</array>
+			<key>PayloadDisplayName</key>
+			<string>Ad-block DNS (works with Violet)</string>
+			<key>PayloadIdentifier</key>
+			<string>com.wentland.violet.adblockdns.settings</string>
+			<key>PayloadType</key>
+			<string>com.apple.dnsSettings.managed</string>
+			<key>PayloadUUID</key>
+			<string>08700E89-AE22-40D2-AE22-CB4107DFED88</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>ProhibitDisablement</key>
+			<false/>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Blocks ads and trackers with AdGuard DNS, but lets Tailscale handle your PC's name so Violet keeps working.</string>
+	<key>PayloadDisplayName</key>
+	<string>Violet Ad-block DNS</string>
+	<key>PayloadIdentifier</key>
+	<string>com.wentland.violet.adblockdns</string>
+	<key>PayloadOrganization</key>
+	<string>Violet</string>
+	<key>PayloadRemovalDisallowed</key>
+	<false/>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>A2FBBA3D-F0D8-4257-B696-337FCFE9CA33</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>
