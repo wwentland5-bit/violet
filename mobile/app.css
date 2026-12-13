@@ -121,3 +121,33 @@ button { font: inherit; color: inherit; }
 .talk-bar button { border: 0; border-radius: 10px; padding: 6px 14px; background: rgba(248, 113, 113, 0.9); color: #fff; font-weight: 600; }
 @keyframes blink { 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .talk-dot { animation: none; } }
+
+/* ---------- Your PC (screen view) ---------- */
+.screen { position: fixed; inset: 0; display: flex; flex-direction: column; background: #05040a; }
+.scr-top { display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; background: var(--bg); border-bottom: 1px solid var(--border); }
+.scr-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.scr-title b { font: 600 17px var(--display); }
+.scr-title .sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scr-chip { height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); font-size: 14px; font-variant-numeric: tabular-nums; }
+.scr-wrap { position: relative; flex: 1; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.scr-wrap.zoomed { overflow: auto; display: block; -webkit-overflow-scrolling: touch; }
+#scr-img { display: block; width: 100%; height: auto; max-width: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+.scr-wrap.zoomed #scr-img { touch-action: pan-x pan-y; }
+.scr-msg { position: absolute; left: 16px; right: 16px; top: 40%; padding: 14px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); color: var(--text); text-align: center; font-size: 15px; }
+.scr-ripple { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; animation: scrRipple .45s ease-out forwards; }
+.scr-ripple.right { border-color: var(--warn); }
+@keyframes scrRipple { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.5); opacity: 0; } }
+.scr-keys { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px; background: var(--bg); border-top: 1px solid var(--border); }
+.scr-keys button { flex: 1 0 auto; min-width: 52px; height: 38px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); font-size: 14px; }
+.scr-keys button:active, .scr-tool:active, .scr-chip:active { background: var(--accent); color: #12081f; }
+.scr-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px calc(env(safe-area-inset-bottom) + 8px); background: var(--bg); border-top: 1px solid var(--border); }
+.scr-bar.view-only .seg, .scr-bar.view-only .scr-tool { opacity: .35; pointer-events: none; }
+.seg { flex: 1; display: flex; padding: 3px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.seg button { flex: 1; height: 36px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-weight: 600; }
+.seg button.on { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px rgba(179, 136, 255, .35); }
+.scr-tool { width: 46px; height: 42px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); display: grid; place-items: center; }
+.scr-tool svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.scr-tool.on { color: var(--accent); border-color: rgba(179, 136, 255, .45); }
+/* Off-screen text box that brings up the phone keyboard */
+.scr-input { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; font-size: 16px; border: 0; padding: 0; }
+@media (orientation: landscape) { .scr-top { padding-top: 6px; } .scr-bar { padding-bottom: calc(env(safe-area-inset-bottom) + 4px); } }

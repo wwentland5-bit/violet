@@ -1,4 +1,4 @@
-- New: run Violet on a local model (Settings → Brain). Works with Ollama or LM Studio: private, free and offline
-- Chat, the phone app, calls and screen/browser control all use whichever brain you pick
-- Photos and screenshots work with vision models like gemma3
-- "Local" badge on the title bar shows when a local model is answering; if it isn't running, Violet can fall back to Claude
+- New: see and control your PC from the phone app (tap the screen button). Tap to click, hold to right-click, two fingers to scroll, Drag mode, zoom, phone keyboard and a special-keys bar
+- Off until you turn it on: Settings → Phone & calls → "Phone can see this PC" (See only / See and control)
+- While your phone is connected the PC shows Violet's glowing border; Ctrl+Alt+End disconnects instantly
+- Works with more than one monitor

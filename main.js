@@ -32,6 +32,7 @@ const { Updater } = require('./updater');
 const { PhoneServer } = require('./remote');
 const { CallManager } = require('./calls');
 const { SipCaller } = require('./sipcall');
+const { ScreenShare } = require('./screenshare');
 
 // ---------- Paths ----------
 // Everything user-editable lives in %APPDATA%\Violet so it survives updates.
@@ -154,6 +155,7 @@ const DEFAULT_SETTINGS = {
   phonePort: 7777,                // local only; Tailscale Serve carries it to your phone
   phoneDevices: [],               // paired phones (token hashes only)
   phoneSpeak: true,               // phone reads replies aloud with Piper
+  phoneScreen: 'off',             // phone can see this PC: 'off' | 'view' | 'control'
   // AI phone calls (Twilio)
   callsEnabled: false,
   callsPort: 7778,                // local only; Tailscale Funnel makes it public for Twilio
@@ -215,6 +217,7 @@ let reminders = null;
 let phone = null;   // PhoneServer
 let calls = null;   // CallManager
 let sip = null;     // SipCaller (Violet calls you for free)
+let screenShare = null; // phone sees / controls this PC
 let updater = null;
 let whatsNew = null;   // {version, notes} shown once after an update
 let embedsReady = false;
@@ -659,6 +662,7 @@ function buildTrayMenu() {
   return Menu.buildFromTemplate([
     ...(controlling ? [{ label: 'Stop control (Esc)', click: () => agent.stop() }, { type: 'separator' }] : []),
     ...(browserAgent && browserAgent.running ? [{ label: 'Stop browsing', click: () => browserAgent.stop() }, { type: 'separator' }] : []),
+    ...(screenShare && screenShare.active ? [{ label: 'Disconnect phone (Ctrl+Alt+End)', click: kickPhoneScreen }, { type: 'separator' }] : []),
     ...(updater && updater.status().state === 'ready'
       ? [{ label: `Restart & update to ${updater.status().version}`, click: () => updater.install(false) }, { type: 'separator' }] : []),
     { label: `Show Violet   (${settings.hotkey})`, click: showWindow },
@@ -723,6 +727,11 @@ const overlay = {
   hide() {
     if (overlayWin && !overlayWin.isDestroyed()) overlayWin.hide();
     if (tray) tray.setContextMenu(buildTrayMenu());
+  },
+  hint(key, text) {
+    if (overlayWin && !overlayWin.isDestroyed()) {
+      overlayWin.webContents.executeJavaScript(`window.setHint && window.setHint(${JSON.stringify(String(key))}, ${JSON.stringify(String(text))})`).catch(() => {});
+    }
   },
   status(text) {
     if (overlayWin && !overlayWin.isDestroyed()) {
@@ -895,6 +904,33 @@ async function runPhoneChat(text, onText) {
   phoneChat.messages = [...(phoneChat.messages || []), { role: 'user', text, at: Date.now() }, { role: 'assistant', text: stripTags(full), at: Date.now() }].slice(-60);
   try { fs.writeFileSync(PHONE_CHAT_FILE(), JSON.stringify(phoneChat)); } catch { /* best effort */ }
   return { text: stripTags(full), error: res.error && !full ? res.error : null, cards };
+}
+
+// ---------- Phone sees / controls this PC ----------
+const PHONE_KICK_KEY = 'CommandOrControl+Alt+End';
+function phoneScreenActive() {
+  if (!overlayWin || overlayWin.isDestroyed() || !overlayWin.isVisible()) overlay.show();
+  const what = settings.phoneScreen === 'control' ? 'can see and control this PC' : 'can see this screen';
+  // Wait a moment for the overlay page to load the first time
+  setTimeout(() => { overlay.status(`Your phone ${what}`); overlay.hint('Ctrl+Alt+End', 'to disconnect'); }, 300);
+  try { if (!globalShortcut.isRegistered(PHONE_KICK_KEY)) globalShortcut.register(PHONE_KICK_KEY, kickPhoneScreen); } catch { /* taken by another app */ }
+  if (tray) tray.setContextMenu(buildTrayMenu());
+  send('phone:screen', { active: true });
+}
+function phoneScreenIdle() {
+  if (!(agent && agent.running) && !(browserAgent && browserAgent.running)) overlay.hide();
+  overlay.hint('Esc', 'to stop');
+  try { globalShortcut.unregister(PHONE_KICK_KEY); } catch { /* not registered */ }
+  if (tray) tray.setContextMenu(buildTrayMenu());
+  send('phone:screen', { active: false });
+}
+/** You pressed Ctrl+Alt+End (or the tray item): cut the phone off and turn sharing off. */
+function kickPhoneScreen() {
+  settings.phoneScreen = 'off';
+  saveSettings();
+  if (screenShare) screenShare.disconnect();
+  send('settings:changed', settings);
+  if (Notification.isSupported()) new Notification({ title: 'Phone disconnected', body: 'Your phone can no longer see this PC. Turn it back on in Settings → Phone & calls.' }).show();
 }
 
 // ---------- Violet calls YOU (free, Linphone) ----------
@@ -1449,7 +1485,14 @@ if (!app.requestSingleInstanceLock()) {
         }
       }
     });
+    screenShare = new ScreenShare({
+      input,
+      getSettings: () => settings,
+      onActive: phoneScreenActive,
+      onIdle: phoneScreenIdle
+    });
     phone = new PhoneServer({
+      screenShare,
       getSettings: () => settings, saveSettings,
       chat: runPhoneChat,
       transcribe: (wav) => voice.transcribe(wav, { modelId: settings.sttModel, lang: settings.sttLang }),

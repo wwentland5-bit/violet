@@ -37,7 +37,10 @@
   function show(which) {
     $('pair').hidden = which !== 'pair';
     $('chat').hidden = which !== 'chat';
+    $('screen').hidden = which !== 'screen';
   }
+  // Shared with screen.js (the "Your PC" view)
+  window.VioletApp = { api, show: (w) => show(w) };
 
   function setConn(ok, text) {
     $('conn-dot').classList.toggle('off', !ok);

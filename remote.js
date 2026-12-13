@@ -203,6 +203,26 @@ class PhoneServer {
       } catch (err) { return this.json(res, 500, { error: err.message }); }
     }
 
+    // ----- See and control this PC -----
+    if (p === '/api/screen/info' && req.method === 'GET') {
+      if (!this.screenShare) return this.json(res, 404, { error: 'Not available.' });
+      return this.json(res, 200, this.screenShare.info());
+    }
+    if (p === '/api/screen' && req.method === 'GET') {
+      if (!this.screenShare) return this.json(res, 404, { error: 'Not available.' });
+      try {
+        const f = await this.screenShare.frame({ display: url.searchParams.get('d'), width: url.searchParams.get('w'), quality: url.searchParams.get('q') });
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': f.jpeg.length, 'Cache-Control': 'no-store', 'X-Frame-Width': f.width, 'X-Frame-Height': f.height });
+        return res.end(f.jpeg);
+      } catch (err) { return this.json(res, err.status || 500, { error: err.message }); }
+    }
+    if (p === '/api/input' && req.method === 'POST') {
+      if (!this.screenShare) return this.json(res, 404, { error: 'Not available.' });
+      const body = await this.readJson(req, 8 * 1024);
+      try { await this.screenShare.act(body); return this.json(res, 200, { ok: true }); }
+      catch (err) { return this.json(res, err.status || 500, { error: err.message }); }
+    }
+
     // ----- Calls Violet proposed (you confirm each one) -----
     if (p === '/api/calls' && req.method === 'GET') return this.json(res, 200, { calls: this.calls.cards() });
     const m = /^\/api\/calls\/([a-f0-9]{8,32})\/(confirm|cancel|hangup)$/.exec(p);

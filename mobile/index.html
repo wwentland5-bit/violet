@@ -30,6 +30,9 @@
   <section id="chat" class="chat" hidden>
     <header class="top">
       <div class="brand"><span class="dot" id="conn-dot" aria-hidden="true"></span><b>Violet</b><span class="sub" id="conn-text">Connected to your PC</span></div>
+      <button class="icon-btn" id="btn-screen" aria-label="See and control your PC" title="Your PC's screen">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+      </button>
       <button class="icon-btn talk" id="btn-talk" aria-label="Talk mode: a hands-free conversation" title="Talk mode">
         <svg viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>
       </button>
@@ -58,7 +61,48 @@
     </footer>
   </section>
 
+
+  <!-- Your PC's screen: tap to click, two fingers to scroll -->
+  <section id="screen" class="screen" hidden>
+    <header class="scr-top">
+      <button class="icon-btn" id="scr-back" aria-label="Back to chat">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <div class="scr-title"><b>Your PC</b><span class="sub" id="scr-status">Connecting…</span></div>
+      <button class="scr-chip" id="scr-display" hidden>Main screen</button>
+      <button class="scr-chip" id="scr-zoom" aria-label="Zoom">1×</button>
+    </header>
+
+    <div class="scr-wrap" id="scr-wrap">
+      <img id="scr-img" alt="Your PC's screen" draggable="false">
+      <div class="scr-msg" id="scr-msg" hidden></div>
+    </div>
+
+    <div class="scr-keys" id="scr-keys" hidden>
+      <button data-key="esc">Esc</button><button data-key="tab">Tab</button><button data-key="enter">Enter</button>
+      <button data-key="backspace">⌫</button><button data-key="left">←</button><button data-key="up">↑</button>
+      <button data-key="down">↓</button><button data-key="right">→</button><button data-key="win">Win</button>
+      <button data-key="ctrl+c">Copy</button><button data-key="ctrl+v">Paste</button><button data-key="ctrl+z">Undo</button>
+      <button data-key="alt+tab">Alt+Tab</button><button data-key="alt+f4">Close app</button><button data-key="win+d">Desktop</button>
+    </div>
+
+    <footer class="scr-bar" id="scr-bar">
+      <div class="seg" role="radiogroup" aria-label="Touch mode">
+        <button class="on" data-mode="tap" role="radio" aria-checked="true">Tap</button>
+        <button data-mode="drag" role="radio" aria-checked="false">Drag</button>
+      </div>
+      <button class="scr-tool" id="scr-kb" aria-label="Keyboard">
+        <svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+      </button>
+      <button class="scr-tool" id="scr-keys-btn" aria-label="Special keys">
+        <svg viewBox="0 0 24 24"><path d="M4 7h4v4H4zM10 7h4v4h-4zM16 7h4v4h-4zM7 13h10v4H7z"/></svg>
+      </button>
+    </footer>
+    <input id="scr-input" class="scr-input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Type on your PC">
+  </section>
+
   <audio id="player" playsinline></audio>
   <script src="app.js"></script>
+  <script src="screen.js"></script>
 </body>
 </html>

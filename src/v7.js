@@ -16,6 +16,7 @@
     $('set-phone-enabled').checked = !!settings.phoneEnabled;
     $('set-calls-enabled').checked = !!settings.callsEnabled;
     $('set-sip-enabled').checked = !!settings.sipEnabled;
+    $('set-phone-screen').value = settings.phoneScreen || 'off';
     window.violet.callMe.status().then(showCallMe).catch(() => {});
     for (const [id, key] of FIELDS) { const el = $(id); if (el && document.activeElement !== el) el.value = settings[key] || ''; }
     refreshPhoneStatus();
@@ -88,6 +89,13 @@
       showPairCode((await window.violet.phone.pair()).pairing);
     });
     $('btn-phone-newchat').addEventListener('click', async () => { await window.violet.phone.newChat(); toast('Your phone starts a fresh conversation next time.'); });
+    // ---- Phone sees / controls this PC ----
+    $('set-phone-screen').addEventListener('change', async (e) => {
+      await saveSettings({ phoneScreen: e.target.value });
+      if (e.target.value === 'control') toast('Your phone can now see and control this PC.');
+    });
+    window.violet.settings.onChanged((s) => { if (s && $('set-phone-screen')) $('set-phone-screen').value = s.phoneScreen || 'off'; });
+
     // ---- Violet calls you (Linphone) ----
     $('set-sip-enabled').addEventListener('change', (e) => saveSettings({ sipEnabled: e.target.checked }));
     $('btn-callme-now').addEventListener('click', async () => {
