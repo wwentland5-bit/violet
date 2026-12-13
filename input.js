@@ -25,6 +25,16 @@ public static class VInput {
   [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
+
+  // Per-monitor DPI awareness: screen coordinates are real pixels on EVERY monitor,
+  // even when monitors use different scaling (e.g. 125% + 100%). Without this,
+  // Windows shifts clicks on the second screen. Falls back on older Windows.
+  public static void MakeDpiAware() {
+    try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; } catch { }   // PER_MONITOR_AWARE_V2
+    try { if (SetProcessDpiAwarenessContext(new IntPtr(-3))) return; } catch { }   // PER_MONITOR_AWARE
+    SetProcessDPIAware();
+  }
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
 
   // Wait until you let go of Ctrl/Shift/Alt/Win (so our Ctrl+C isn't mixed with your hotkey)
@@ -87,7 +97,7 @@ public static class VInput {
 }
 "@
 
-[VInput]::SetProcessDPIAware() | Out-Null
+[VInput]::MakeDpiAware()
 [Console]::Out.WriteLine('READY'); [Console]::Out.Flush()
 
 while ($true) {

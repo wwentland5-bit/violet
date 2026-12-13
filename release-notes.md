@@ -1,1 +1,2 @@
-- iPhone app: a settings button (gear) in the top bar for Check for updates, Reload and Change PC address (needs iPhone app 1.3.0)
+- Fixed: controlling a second monitor from your phone. Taps now land in the right place even when your monitors use different scaling
+- The phone's picture always matches the monitor your taps go to

@@ -93,7 +93,14 @@ class ScreenShare {
     }
     const sources = await this.capturing.p;
     const index = this.displays().indexOf(d);
-    const src = sources.find(s => s.display_id === String(d.id)) || sources[index] || sources[0];
+    // Match the picture to the same monitor the taps go to. Windows usually labels
+    // each screen; if not, pick by shape (width/height), then by position in the list.
+    let src = sources.find(s => s.display_id && s.display_id === String(d.id));
+    if (!src) {
+      const want = d.size.width / d.size.height;
+      const sameShape = sources.filter(s => { const z = s.thumbnail.getSize(); return z.height && Math.abs(z.width / z.height - want) < 0.02; });
+      src = sameShape.length === 1 ? sameShape[0] : (sources[index] || sources[0]);
+    }
     if (!src || src.thumbnail.isEmpty()) throw new Error('Couldn\'t capture the screen.');
     this.touch();
     const size = src.thumbnail.getSize();
