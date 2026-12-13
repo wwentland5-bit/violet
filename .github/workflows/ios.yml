@@ -1,0 +1,82 @@
+# Builds the Violet iPhone app on GitHub's free Mac and publishes an UNSIGNED .ipa.
+# Sign it yourself (any sideloading signer), then install it.
+# Run it: GitHub → Actions → "Build iPhone app" → Run workflow.
+name: Build iPhone app
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "App version (like 1.0.0)"
+        required: true
+        default: "1.0.0"
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick version
+        id: v
+        run: |
+          V="${{ github.event.inputs.version }}"
+          [ -z "$V" ] && V="1.0.${{ github.run_number }}"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Building Violet iOS $V"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Make the Xcode project
+        working-directory: ios
+        run: |
+          sed -i '' "s/MARKETING_VERSION: \".*\"/MARKETING_VERSION: \"${{ steps.v.outputs.version }}\"/" project.yml
+          sed -i '' "s/CURRENT_PROJECT_VERSION: \".*\"/CURRENT_PROJECT_VERSION: \"${{ github.run_number }}\"/" project.yml
+          xcodegen generate
+          xcodebuild -version
+
+      - name: Build (no signing)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Violet.xcodeproj -scheme Violet -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tail -n 60
+
+      - name: Package .ipa
+        working-directory: ios
+        run: |
+          APP=build/Build/Products/Release-iphoneos/Violet.app
+          test -d "$APP"
+          plutil -p "$APP/Info.plist" | grep -E "CFBundleShortVersionString|CFBundleIdentifier|MinimumOSVersion"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          (cd out && zip -qry "../Violet-${{ steps.v.outputs.version }}-unsigned.ipa" Payload)
+          ls -la *.ipa
+
+      - name: Keep the .ipa as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Violet-ios-${{ steps.v.outputs.version }}
+          path: ios/*.ipa
+
+      # A pre-release, so the PC app's auto-updater (which reads the latest
+      # normal release) never picks this up by mistake.
+      - name: Publish on the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios-v${{ steps.v.outputs.version }}"
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" ios/*.ipa --prerelease --latest=false \
+            --title "Violet for iPhone ${{ steps.v.outputs.version }}" \
+            --notes "Unsigned iPhone app. Download the .ipa, sign it with your signer, and install. Needs Tailscale on the phone and Violet running on your PC."

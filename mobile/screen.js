@@ -58,9 +58,12 @@
   }
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
+  const haptic = (kind) => app.native({ haptic: kind });
+
   async function openScreen() {
     app.show('screen');
     open = true;
+    app.native({ keepAwake: true });
     showMsg('');
     setStatus('Connecting…');
     try {
@@ -78,6 +81,7 @@
 
   function closeScreen() {
     open = false;
+    app.native({ keepAwake: false });
     loopId++;
     $('scr-input').blur();
     app.show('chat');
@@ -128,6 +132,7 @@
       g.holdTimer = setTimeout(() => {
         if (!g || g.moved) return;
         g.held = true;
+        haptic('medium');
         ripple(g.last, 'right');
         act({ type: 'click', x: g.start.x, y: g.start.y, button: 'right' });
       }, 550);
@@ -169,6 +174,7 @@
       if (g.held) { /* right-click already sent */ }
       else if (!g.moved && Date.now() - g.t0 < 550) {
         ripple(t);
+        haptic('light');
         act({ type: 'click', x: g.start.x, y: g.start.y });
       } else if (g.moved && mode === 'drag') {
         const end = pos(t);
@@ -217,7 +223,7 @@
   });
   $('scr-keys').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-key]');
-    if (b) act({ type: 'key', keys: b.dataset.key });
+    if (b) { haptic('light'); act({ type: 'key', keys: b.dataset.key }); }
   });
 
   // ---------- Phone keyboard → PC ----------

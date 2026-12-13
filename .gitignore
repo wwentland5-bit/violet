@@ -4,3 +4,7 @@ setup-log.txt
 update-source.json
 *.log
 *.prompt.json
+ios/build/
+ios/out/
+ios/*.ipa
+ios/Violet.xcodeproj/

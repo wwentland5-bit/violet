@@ -1,0 +1,24 @@
+# XcodeGen spec: GitHub's Mac turns this into Violet.xcodeproj, then builds it.
+name: Violet
+options:
+  bundleIdPrefix: com.wentland
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Violet:
+    type: application
+    platform: iOS
+    sources:
+      - path: Violet
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wentland.violet
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: Violet/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""

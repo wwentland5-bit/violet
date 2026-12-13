@@ -39,8 +39,15 @@
     $('chat').hidden = which !== 'chat';
     $('screen').hidden = which !== 'screen';
   }
+  // Inside the native iPhone app? (ios/ — it adds haptics, keep-awake, address change)
+  const nativeBridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.violet;
+  function native(msg) { try { if (nativeBridge) nativeBridge.postMessage(msg); } catch (_) { /* plain browser */ } }
+  if (nativeBridge) {
+    const b = document.getElementById('pair-change');
+    if (b) { b.hidden = false; b.addEventListener('click', () => native({ changeAddress: true })); }
+  }
   // Shared with screen.js (the "Your PC" view)
-  window.VioletApp = { api, show: (w) => show(w) };
+  window.VioletApp = { api, show: (w) => show(w), native };
 
   function setConn(ok, text) {
     $('conn-dot').classList.toggle('off', !ok);
