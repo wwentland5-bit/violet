@@ -1,2 +1,2 @@
-- Fixed: controlling a second monitor from your phone. Taps now land in the right place even when your monitors use different scaling
-- The phone's picture always matches the monitor your taps go to
+- New: Make my prompt. Say what you like in your own words and Violet writes the instructions it follows (Settings → Prompts, or the sparkle button in the phone app). Shared between PC and phone
+- New: animated themes in the phone app: Violet, Nebula, Synthwave, Arc reactor, Aurora, or Match my PC (sparkle button)

@@ -58,6 +58,11 @@ contextBridge.exposeInMainWorld('violet', {
     action: (id, action) => ipcRenderer.invoke('calls:action', id, action),
     onEvent: (cb) => listen('call:event', cb)
   },
+  personalPrompt: {
+    get: () => ipcRenderer.invoke('prompt:personal'),
+    make: (likes) => ipcRenderer.invoke('prompt:make', likes),
+    save: (body) => ipcRenderer.invoke('prompt:save-personal', body)
+  },
   local: {
     models: (override) => ipcRenderer.invoke('local:models', override),
     test: () => ipcRenderer.invoke('local:test')

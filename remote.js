@@ -169,7 +169,7 @@ class PhoneServer {
     if (!dev) return this.json(res, 401, { error: 'This phone isn\'t paired (or was removed). Pair it again.' });
 
     if (p === '/api/hello' && req.method === 'GET') {
-      return this.json(res, 200, { ok: true, name: 'Violet', device: dev.name, history: this.history(), calls: this.calls.cards() });
+      return this.json(res, 200, { ok: true, name: 'Violet', device: dev.name, history: this.history(), calls: this.calls.cards(), pcTheme: this.themeName ? this.themeName() : '' });
     }
 
     if (p === '/api/chat' && req.method === 'POST') {
@@ -201,6 +201,24 @@ class PhoneServer {
         res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': data.length, 'Cache-Control': 'no-store' });
         return res.end(data);
       } catch (err) { return this.json(res, 500, { error: err.message }); }
+    }
+
+    // ----- "Make my prompt" (shared with the PC app) -----
+    if (p === '/api/prompt' && req.method === 'GET') {
+      if (!this.personal) return this.json(res, 404, { error: 'Not available.' });
+      return this.json(res, 200, this.personal.get());
+    }
+    if (p === '/api/prompt/make' && req.method === 'POST') {
+      if (!this.personal) return this.json(res, 404, { error: 'Not available.' });
+      const body = await this.readJson(req, 16 * 1024);
+      try { return this.json(res, 200, { prompt: await this.personal.make(body.likes) }); }
+      catch (err) { return this.json(res, 400, { error: err.message }); }
+    }
+    if (p === '/api/prompt/save' && req.method === 'POST') {
+      if (!this.personal) return this.json(res, 404, { error: 'Not available.' });
+      const body = await this.readJson(req, 16 * 1024);
+      try { return this.json(res, 200, this.personal.save({ likes: body.likes, prompt: body.prompt, activate: body.activate !== false })); }
+      catch (err) { return this.json(res, 400, { error: err.message }); }
     }
 
     // ----- See and control this PC -----

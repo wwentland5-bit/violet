@@ -120,6 +120,37 @@
       else showStatus(r.error, true);
     });
 
+    // ---- Make my prompt ----
+    const pp = (id) => $(id);
+    const ppStatus = (t, bad) => { pp('pp-status').textContent = t || ''; pp('pp-status').classList.toggle('bad', !!bad); };
+    async function ppFill() {
+      const info = await window.violet.personalPrompt.get();
+      if (!pp('pp-likes').value) pp('pp-likes').value = info.likes || '';
+      if (info.prompt) { pp('pp-prompt').value = info.prompt; pp('pp-result').hidden = false; }
+      ppStatus(info.active ? 'Violet is using your prompt.' : (info.prompt ? 'Saved, but another style is picked right now. Click "Use it" to switch.' : ''));
+    }
+    async function ppMake() {
+      const btns = [pp('pp-make'), pp('pp-redo')];
+      btns.forEach(b => { b.disabled = true; });
+      ppStatus('Writing your prompt…');
+      const r = await window.violet.personalPrompt.make(pp('pp-likes').value);
+      btns.forEach(b => { b.disabled = false; });
+      if (!r.ok) { ppStatus(r.error, true); return; }
+      pp('pp-prompt').value = r.prompt;
+      pp('pp-result').hidden = false;
+      ppStatus('Check it over, edit anything, then click "Use it".');
+    }
+    pp('pp-make').addEventListener('click', ppMake);
+    pp('pp-redo').addEventListener('click', ppMake);
+    pp('pp-use').addEventListener('click', async () => {
+      const r = await window.violet.personalPrompt.save({ likes: pp('pp-likes').value, prompt: pp('pp-prompt').value, activate: true });
+      if (!r.ok) { ppStatus(r.error, true); return; }
+      ppStatus('Violet is using your prompt, here and on your phone.');
+      toast('Violet will now talk the way you like.');
+    });
+    const promptsTab = document.querySelector('.tab[data-tab="prompts"]');
+    if (promptsTab) promptsTab.addEventListener('click', ppFill);
+
     // Fill when the Brain tab opens, and once now
     const tab = document.querySelector('.tab[data-tab="brain"]');
     if (tab) tab.addEventListener('click', () => { fill(); findModels(true); });

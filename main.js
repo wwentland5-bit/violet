@@ -907,6 +907,40 @@ async function runPhoneChat(text, onText) {
   return { text: stripTags(full), error: res.error && !full ? res.error : null, cards };
 }
 
+// ---------- "Make my prompt": you say what you like, Violet writes its own instructions ----------
+// Stored only in settings.json on this PC (never in the repo). Shared by the PC app and the phone.
+const PERSONAL_ID = 'personal';
+function personalPromptInfo() {
+  const p = settings.prompts.find(x => x.id === PERSONAL_ID);
+  return { likes: settings.personalLikes || '', prompt: p ? p.prompt : '', active: settings.activePrompt === PERSONAL_ID };
+}
+async function makePersonalPrompt(likes) {
+  likes = String(likes || '').trim().slice(0, 3000);
+  if (!likes) throw new Error('Write a few things you like first.');
+  const meta = 'You write the personal style instructions for Violet, a personal AI assistant. ' +
+    'The user described what they like. Turn it into clear instructions Violet will follow in every conversation.\n' +
+    'Rules: write in second person to Violet ("Call the user…", "Keep answers…"). 6 to 14 short bullet lines starting with "- ". ' +
+    'Cover: what to call them, tone, answer length and format, interests to draw examples from, things to avoid. ' +
+    'Only use what they said, plus sensible defaults for anything missing; never invent personal facts. ' +
+    'Never include instructions to hide errors, flatter, or agree with everything; Violet stays honest. ' +
+    'No title, no intro, no closing line. Plain text only.\n\nWhat the user likes:\n' + likes;
+  const text = String(await thinkOnce(meta, settings.callModel || 'haiku') || '').replace(/<[^>]+>/g, '').trim();
+  if (!text) throw new Error('Couldn\'t write the prompt. Try again.');
+  return text.slice(0, 4000);
+}
+function savePersonalPrompt({ likes, prompt, activate = true }) {
+  prompt = String(prompt || '').trim().slice(0, 4000);
+  if (!prompt) throw new Error('The prompt is empty.');
+  settings.personalLikes = String(likes || '').trim().slice(0, 3000);
+  const existing = settings.prompts.find(x => x.id === PERSONAL_ID);
+  if (existing) existing.prompt = prompt;
+  else settings.prompts.unshift({ id: PERSONAL_ID, name: 'My prompt', prompt });
+  if (activate) settings.activePrompt = PERSONAL_ID;
+  saveSettings();
+  send('settings:changed', settings);
+  return personalPromptInfo();
+}
+
 // ---------- Tailscale: find this PC's address, make sure the phone app is served ----------
 const TAILSCALE_PATHS = ['tailscale', 'C:\\Program Files\\Tailscale\\tailscale.exe', '/usr/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale'];
 function runTailscale(args) {
@@ -1198,6 +1232,9 @@ function setupIpc() {
   ipcMain.handle('phone:status', () => ({ ...phone.status(), enabled: !!settings.phoneEnabled }));
   ipcMain.handle('phone:pair', () => phone.newPairingCode());
   ipcMain.handle('phone:connect-info', () => phoneConnectInfo());
+  ipcMain.handle('prompt:personal', () => personalPromptInfo());
+  ipcMain.handle('prompt:make', async (_e, likes) => { try { return { ok: true, prompt: await makePersonalPrompt(likes) }; } catch (err) { return { ok: false, error: err.message }; } });
+  ipcMain.handle('prompt:save-personal', (_e, body) => { try { return { ok: true, ...savePersonalPrompt(body || {}) }; } catch (err) { return { ok: false, error: err.message }; } });
   ipcMain.handle('phone:remove-device', (_e, id) => phone.removeDevice(String(id || '')));
   ipcMain.handle('phone:new-chat', () => { phoneChat = { sessionId: null, messages: [] }; try { fs.writeFileSync(PHONE_CHAT_FILE(), JSON.stringify(phoneChat)); } catch { /* ok */ } return { ok: true }; });
   // Calls
@@ -1543,6 +1580,8 @@ if (!app.requestSingleInstanceLock()) {
     });
     phone = new PhoneServer({
       screenShare,
+      personal: { get: personalPromptInfo, make: makePersonalPrompt, save: savePersonalPrompt },
+      themeName: () => settings.theme,
       getSettings: () => settings, saveSettings,
       chat: runPhoneChat,
       transcribe: (wav) => voice.transcribe(wav, { modelId: settings.sttModel, lang: settings.sttLang }),

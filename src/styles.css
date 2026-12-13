@@ -1419,3 +1419,4 @@ body.hud .dash-state { margin-top: 48px; }
 .phone-qr .phone-qr-img svg { width: 200px !important; height: 200px !important; max-width: none !important; display: block; fill: initial; stroke: none; }
 .phone-qr .phone-qr-img svg path { fill: #0d0a1a !important; stroke: none !important; }
 .phone-qr .phone-qr-img svg rect { fill: #ffffff !important; stroke: none !important; }
+#pp-status.bad { color: #ff8a8a; }

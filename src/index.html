@@ -236,6 +236,23 @@
       </div>
 
       <div class="tab-panel" data-panel="prompts" hidden>
+        <h3>Make my prompt</h3>
+        <p class="hint">Say what you like in your own words. Violet turns it into the instructions it follows, on this PC and your phone.</p>
+        <label class="field col"><span>What I like</span>
+          <textarea id="pp-likes" rows="4" placeholder="e.g. Call me Wyatt. Short answers first, then steps. I'm into modding, home servers and electronics. Be honest if my idea is bad. No huge walls of text."></textarea>
+        </label>
+        <div class="row-buttons"><button class="btn" id="pp-make">Make my prompt</button></div>
+        <div id="pp-result" hidden>
+          <label class="field col"><span>Violet's instructions (you can edit them)</span>
+            <textarea id="pp-prompt" rows="9"></textarea>
+          </label>
+          <div class="row-buttons">
+            <button class="btn" id="pp-use">Use it</button>
+            <button class="btn ghost" id="pp-redo">Try again</button>
+          </div>
+        </div>
+        <p class="hint" id="pp-status"></p>
+
         <h3>Custom prompts</h3>
         <p class="hint">Presets change how Violet talks. Pick one from the chip at the top anytime.</p>
         <div class="prompt-list" id="prompt-list"></div>
