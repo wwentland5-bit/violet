@@ -1,4 +1,4 @@
-- Violet can call YOU for free: your iPhone rings with a real call screen through the free Linphone app (Settings → Phone & calls → "Violet calls you")
-- Say "call me when it's done" or "call me at 7 to wake me up" and Violet phones you and talks with you
-- "Call me now" button to test it, plus a Hang up button
-- Fixed: a rare startup race could skip the Phone & calls setup
+- New: run Violet on a local model (Settings → Brain). Works with Ollama or LM Studio: private, free and offline
+- Chat, the phone app, calls and screen/browser control all use whichever brain you pick
+- Photos and screenshots work with vision models like gemma3
+- "Local" badge on the title bar shows when a local model is answering; if it isn't running, Violet can fall back to Claude

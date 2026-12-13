@@ -57,6 +57,10 @@ contextBridge.exposeInMainWorld('violet', {
     action: (id, action) => ipcRenderer.invoke('calls:action', id, action),
     onEvent: (cb) => listen('call:event', cb)
   },
+  local: {
+    models: (override) => ipcRenderer.invoke('local:models', override),
+    test: () => ipcRenderer.invoke('local:test')
+  },
   callMe: {
     status: () => ipcRenderer.invoke('callme:status'),
     now: (reason) => ipcRenderer.invoke('callme:now', reason),

@@ -208,6 +208,7 @@
         <button class="tab" data-tab="prompts">Prompts</button>
         <button class="tab" data-tab="widgets">Widgets</button>
         <button class="tab" data-tab="voice">Voice</button>
+        <button class="tab" data-tab="brain">Brain</button>
         <button class="tab" data-tab="phone">Phone &amp; calls</button>
         <button class="tab" data-tab="general">General</button>
       </div>
@@ -401,6 +402,58 @@
         </label>
         <p class="hint">Press <code>Esc</code> or your hotkey anytime to stop Violet and take back control.</p>
 
+      </div>
+
+      <div class="tab-panel" data-panel="brain" hidden>
+        <h3>Brain</h3>
+        <p class="hint">Pick what thinks for Violet. You can switch any time; each chat keeps going.</p>
+        <div class="brain-choice" role="radiogroup" aria-label="Violet's brain">
+          <label class="brain-card"><input type="radio" name="brain" value="claude" id="brain-claude">
+            <span class="bc-title">Claude</span>
+            <span class="bc-sub">Smartest. Web search, reads your project files. Uses your Pro plan.</span></label>
+          <label class="brain-card"><input type="radio" name="brain" value="local" id="brain-local">
+            <span class="bc-title">Local model</span>
+            <span class="bc-sub">Runs on this PC. Private, free, works offline. No web search or file reading.</span></label>
+        </div>
+
+        <h3>Local model</h3>
+        <details class="setup-steps">
+          <summary>One-time setup (about 10 minutes)</summary>
+          <ol>
+            <li>Install <b>Ollama</b> from <code class="copy">https://ollama.com/download</code> and open it once.</li>
+            <li>Download a model. Open a terminal and run one of these:
+              <ul>
+                <li><code class="copy">ollama pull gemma3:12b</code> (best pick for your 16 GB graphics card; can see photos and screenshots)</li>
+                <li><code class="copy">ollama pull gemma3:4b</code> (for a PC without a graphics card; smaller and slower to think)</li>
+              </ul></li>
+            <li>Click <b>Find models</b> below, pick it, then choose <b>Local model</b> above.</li>
+          </ol>
+          <p class="hint">Using LM Studio instead? Start its local server and pick "LM Studio" as the server.</p>
+        </details>
+        <label class="field"><span>Server</span>
+          <select id="set-local-preset">
+            <option value="http://127.0.0.1:11434">Ollama (this PC)</option>
+            <option value="http://127.0.0.1:1234/v1">LM Studio (this PC)</option>
+            <option value="custom">Other…</option>
+          </select></label>
+        <label class="field" id="local-url-row" hidden><span>Server address</span><input type="text" id="set-local-url" placeholder="http://192.168.1.20:11434" spellcheck="false"></label>
+        <label class="field"><span>Model</span><input type="text" id="set-local-model" list="local-models" placeholder="gemma3:12b" spellcheck="false"></label>
+        <label class="field"><span>Deepthink model</span><input type="text" id="set-local-deep" list="local-models" placeholder="Same as Model" spellcheck="false"></label>
+        <datalist id="local-models"></datalist>
+        <label class="field"><span>Memory (context)</span>
+          <select id="set-local-context">
+            <option value="8192">8K: fastest, forgets sooner</option>
+            <option value="16384">16K: balanced</option>
+            <option value="32768">32K: remembers more, needs more memory</option>
+          </select></label>
+        <label class="field" id="local-key-row" hidden><span>API key</span><input type="password" id="set-local-key" placeholder="Only if your server needs one" autocomplete="off"></label>
+        <label class="toggle"><input type="checkbox" id="set-local-fallback"><span>If the local model isn't running, use Claude</span></label>
+        <div class="row-buttons">
+          <button class="btn" id="btn-local-find">Find models</button>
+          <button class="btn ghost" id="btn-local-test">Test it</button>
+        </div>
+        <p class="hint" id="local-status"></p>
+
         <h3>Claude</h3>
         <label class="field"><span>Normal model</span><input type="text" id="set-normal-model" placeholder="default"></label>
         <label class="field"><span>Deepthink model</span><input type="text" id="set-deep-model" placeholder="opus"></label>
@@ -562,5 +615,6 @@
   <script src="v5.js"></script>
   <script src="v6.js"></script>
   <script src="v7.js"></script>
+  <script src="v8.js"></script>
 </body>
 </html>

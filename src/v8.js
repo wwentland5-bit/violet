@@ -1,0 +1,128 @@
+// ============================================================
+// Violet v8 — Brain settings: Claude or a local model (Ollama / LM Studio)
+// ============================================================
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const PRESETS = ['http://127.0.0.1:11434', 'http://127.0.0.1:1234/v1'];
+
+  /** Show the active brain on the title bar (a small "Local" badge). */
+  function updateBadge() {
+    let badge = $('brain-badge');
+    if (!badge) {
+      const title = document.querySelector('.titlebar .brand, .titlebar .title, .brand');
+      if (!title) return;
+      badge = document.createElement('button');
+      badge.id = 'brain-badge';
+      badge.className = 'brain-badge';
+      badge.type = 'button';
+      badge.title = 'Violet is using a local model. Click to change.';
+      badge.addEventListener('click', () => {
+        if (typeof openSettings === 'function') openSettings();
+        const tab = document.querySelector('.tab[data-tab="brain"]');
+        if (tab) tab.click();
+      });
+      title.after(badge);
+    }
+    const local = settings && settings.brain === 'local';
+    badge.hidden = !local;
+    badge.textContent = local ? `Local · ${settings.localModel || 'no model'}` : '';
+  }
+
+  function showStatus(text, bad) {
+    const el = $('local-status');
+    el.textContent = text || '';
+    el.classList.toggle('bad', !!bad);
+  }
+
+  function fill() {
+    if (!settings) return;
+    $('brain-claude').checked = settings.brain !== 'local';
+    $('brain-local').checked = settings.brain === 'local';
+    const url = settings.localUrl || PRESETS[0];
+    const preset = PRESETS.includes(url) ? url : 'custom';
+    $('set-local-preset').value = preset;
+    $('local-url-row').hidden = preset !== 'custom';
+    $('local-key-row').hidden = preset === PRESETS[0];
+    $('set-local-url').value = url;
+    $('set-local-model').value = settings.localModel || '';
+    $('set-local-deep').value = settings.localDeepModel || '';
+    $('set-local-context').value = String(settings.localContext || 16384);
+    $('set-local-key').value = settings.localKey || '';
+    $('set-local-fallback').checked = settings.localFallback !== false;
+    updateBadge();
+  }
+
+  async function findModels(quiet) {
+    if (!quiet) showStatus('Looking for models…');
+    const r = await window.violet.local.models();
+    const list = $('local-models');
+    list.innerHTML = '';
+    if (!r.ok) { if (!quiet) showStatus(r.error, true); return []; }
+    for (const m of r.models) {
+      const o = document.createElement('option');
+      o.value = m.name;
+      if (m.size) o.label = `${(m.size / 1e9).toFixed(1)} GB`;
+      list.appendChild(o);
+    }
+    if (!quiet) {
+      if (!r.models.length) showStatus('Connected, but no models are downloaded yet. Run: ollama pull gemma3:12b', true);
+      else showStatus(`Found ${r.models.length} model${r.models.length === 1 ? '' : 's'}: ${r.models.map(m => m.name).join(', ')}. Click the Model box to pick one.`);
+    }
+    // Nothing picked yet: choose the first one for you
+    if (r.models.length && !settings.localModel) {
+      await saveSettings({ localModel: r.models[0].name });
+      $('set-local-model').value = r.models[0].name;
+      updateBadge();
+    }
+    return r.models;
+  }
+
+  window.setupV8 = function () {
+    // Brain choice
+    for (const id of ['brain-claude', 'brain-local']) {
+      $(id).addEventListener('change', async (e) => {
+        if (!e.target.checked) return;
+        const brain = e.target.value;
+        if (brain === 'local' && !settings.localModel) {
+          const models = await findModels(false);
+          if (!models.length) { $('brain-claude').checked = true; return; }
+        }
+        await saveSettings({ brain });
+        updateBadge();
+        toast(brain === 'local' ? `Violet now thinks with ${settings.localModel} on this PC.` : 'Violet now thinks with Claude.');
+      });
+    }
+
+    $('set-local-preset').addEventListener('change', async (e) => {
+      const v = e.target.value;
+      $('local-url-row').hidden = v !== 'custom';
+      $('local-key-row').hidden = v === PRESETS[0];
+      if (v !== 'custom') { await saveSettings({ localUrl: v }); $('set-local-url').value = v; findModels(true); }
+      else $('set-local-url').focus();
+    });
+
+    const bind = (id, key, map = (x) => x) => {
+      $(id).addEventListener('change', async (e) => { await saveSettings({ [key]: map(e.target.value.trim()) }); updateBadge(); });
+    };
+    bind('set-local-url', 'localUrl');
+    bind('set-local-model', 'localModel');
+    bind('set-local-deep', 'localDeepModel');
+    bind('set-local-key', 'localKey');
+    bind('set-local-context', 'localContext', Number);
+    $('set-local-fallback').addEventListener('change', (e) => saveSettings({ localFallback: e.target.checked }));
+
+    $('btn-local-find').addEventListener('click', () => findModels(false));
+    $('btn-local-test').addEventListener('click', async () => {
+      if (!settings.localModel) { showStatus('Pick a model first (Find models).', true); return; }
+      showStatus(`Asking ${settings.localModel}… (the first answer can take a minute while it loads)`);
+      const r = await window.violet.local.test();
+      if (r.ok) showStatus(`Works! ${r.seconds}s: "${r.text}"`);
+      else showStatus(r.error, true);
+    });
+
+    // Fill when the Brain tab opens, and once now
+    const tab = document.querySelector('.tab[data-tab="brain"]');
+    if (tab) tab.addEventListener('click', () => { fill(); findModels(true); });
+    fill();
+  };
+})();

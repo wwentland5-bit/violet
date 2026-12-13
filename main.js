@@ -14,6 +14,7 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 
 const { ClaudeBridge } = require('./claude');
+const { EngineBridge, LocalBridge, listLocalModels } = require('./local-model');
 const { InputDriver } = require('./input');
 const { Agent } = require('./agent');
 const { captureScreen } = require('./screen');
@@ -82,6 +83,13 @@ const DEFAULT_SETTINGS = {
   lowPower: true,          // pause animated themes while Violet is hidden
   reduceMotion: false,
   allowWebSearch: true,
+  brain: 'claude',         // 'claude' (Claude Code, Pro plan) or 'local' (Ollama / LM Studio on this PC)
+  localUrl: 'http://127.0.0.1:11434',  // Ollama; LM Studio is http://127.0.0.1:1234/v1
+  localModel: '',          // e.g. gemma3:12b
+  localDeepModel: '',      // used with Deepthink; empty = same as localModel
+  localKey: '',            // only for servers that need an API key
+  localContext: 16384,     // Ollama context window (tokens)
+  localFallback: true,     // if the local server is off, answer with Claude
   normalModel: '',         // '' = Claude Code's default model
   deepModel: 'opus',       // model used when Deepthink is on
   claudePath: 'claude',
@@ -855,7 +863,7 @@ async function speakToFile(text) {
 
 /** One plain Claude turn (calls use this): fresh session, no tools. */
 async function thinkOnce(prompt, model) {
-  const b = new ClaudeBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings });
+  const b = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge });
   b.guardFile = bridge.guardFile;
   const res = await b.run({ input: prompt, model, allowedTools: [], addDirs: [], onText: () => {}, onStatus: () => {} });
   if (res.error && !res.text) throw new Error(res.error);
@@ -864,7 +872,7 @@ async function thinkOnce(prompt, model) {
 
 /** A message from the phone app: same Violet (memory, reminders, dashboard, calls), its own chat. */
 async function runPhoneChat(text, onText) {
-  if (!phoneBridge) { phoneBridge = new ClaudeBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings }); phoneBridge.guardFile = bridge.guardFile; }
+  if (!phoneBridge) { phoneBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-phone.json') }); phoneBridge.guardFile = bridge.guardFile; }
   if (phoneBridge.busy) return { error: 'Violet is still answering your last message.' };
   phoneBridge.sessionId = phoneChat.sessionId || null;
   const instructions = buildInstructions(false) +
@@ -1117,6 +1125,15 @@ function setupIpc() {
       return { ok: true };
     } catch (err) { return { ok: false, error: err.message }; }
   });
+  // Local model (Ollama / LM Studio)
+  ipcMain.handle('local:models', (_e, override) => listLocalModels({ ...settings, ...(override || {}) }));
+  ipcMain.handle('local:test', async () => {
+    const lb = new LocalBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings });
+    const started = Date.now();
+    const res = await lb.run({ input: 'Reply with one short friendly sentence saying you are Violet running locally.', model: '' });
+    if (res.error && !res.text) return { ok: false, error: res.error };
+    return { ok: true, text: (res.text || '').trim().slice(0, 300), seconds: Math.round((Date.now() - started) / 100) / 10 };
+  });
   // Violet calls you (Linphone)
   ipcMain.handle('callme:status', () => sip.status());
   ipcMain.handle('callme:now', async (_e, reason) => {
@@ -1355,7 +1372,7 @@ if (!app.requestSingleInstanceLock()) {
     ensureFolders();
     saveSettings();
 
-    bridge = new ClaudeBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings });
+    bridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-chats.json') });
     // Claude Code deny rules for protected places (Windows, Program Files, password stores…)
     try {
       const { writeGuardFile, protectedPlaces } = require('./protect');
