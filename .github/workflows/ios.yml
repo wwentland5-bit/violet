@@ -7,9 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "App version (like 1.0.0)"
+        description: "App version (like 1.2.0)"
         required: true
-        default: "1.0.2"
+        default: "1.2.0"
+      notes:
+        description: "What's new (shown in the update prompt)"
+        required: false
+        default: "Fixes and improvements."
   push:
     branches: [main]
     paths: ["ios/**", ".github/workflows/ios.yml"]
@@ -28,7 +32,7 @@ jobs:
         id: v
         run: |
           V="${{ github.event.inputs.version }}"
-          [ -z "$V" ] && V="1.0.${{ github.run_number }}"
+          [ -z "$V" ] && V="1.1.${{ github.run_number }}"
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "Building Violet iOS $V"
 
@@ -83,6 +87,7 @@ jobs:
       # A pre-release, so the PC app's auto-updater (which reads the latest
       # normal release) never picks this up by mistake.
       - name: Publish on the Releases page
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -91,3 +96,21 @@ jobs:
           gh release create "$TAG" ios/*.ipa --prerelease --latest=false \
             --title "Violet for iPhone ${{ steps.v.outputs.version }}" \
             --notes "Unsigned iPhone app. Download the .ipa, sign it with your signer, and install. Needs Tailscale on the phone and Violet running on your PC."
+
+      # Tell the app (and signer sources) that this version exists
+      - name: Update the update feed (altstore.json)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.v.outputs.version }}"
+          IPA="ios/Violet-$V-unsigned.ipa"
+          NOTES="${{ github.event.inputs.notes }}"
+          [ -z "$NOTES" ] && NOTES="Fixes and improvements."
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git pull --rebase --autostash origin main
+          python3 .github/update-source.py "$V" "https://github.com/${{ github.repository }}/releases/download/ios-v$V/Violet-$V-unsigned.ipa" "$(stat -f%z "$IPA")" "$NOTES"
+          git add altstore.json
+          git commit -m "iOS $V in update feed [skip ci]" || echo "nothing to commit"
+          git push origin HEAD:main

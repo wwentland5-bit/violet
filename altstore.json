@@ -1,0 +1,35 @@
+{
+  "name": "Violet",
+  "identifier": "com.wentland.violet.source",
+  "subtitle": "Wyatt's personal AI assistant",
+  "iconURL": "https://raw.githubusercontent.com/wwentland5-bit/violet/main/ios/Violet/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+  "apps": [
+    {
+      "name": "Violet",
+      "bundleIdentifier": "com.wentland.violet",
+      "developerName": "Wyatt Wentland",
+      "subtitle": "Talk to Violet and control your PC",
+      "localizedDescription": "Violet on your iPhone: chat, Talk mode, calls, and seeing/controlling your PC. Needs Tailscale and Violet running on your PC.",
+      "iconURL": "https://raw.githubusercontent.com/wwentland5-bit/violet/main/ios/Violet/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+      "tintColor": "#B388FF",
+      "versions": [
+        {
+          "version": "1.1.0",
+          "date": "2026-12-13T21:20:00Z",
+          "localizedDescription": "One-scan connect: scan the QR code on your PC.",
+          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.1.0/Violet-1.1.0-unsigned.ipa",
+          "size": 474097,
+          "minOSVersion": "16.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSMicrophoneUsageDescription": "Violet listens when you talk to it.",
+          "NSCameraUsageDescription": "Take a photo to send to Violet."
+        }
+      }
+    }
+  ],
+  "news": []
+}

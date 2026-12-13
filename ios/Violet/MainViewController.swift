@@ -44,6 +44,13 @@ final class MainViewController: UIViewController {
                                                name: UIApplication.didBecomeActiveNotification, object: nil)
 
         if let url = Store.url { load(url) } else { showSetup() }
+        UserDefaults.standard.set(Updater.currentVersion, forKey: "appVersion")  // shown in iPhone Settings → Violet
+    }
+
+    private var checkedOnLaunch = false
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !checkedOnLaunch { checkedOnLaunch = true; Updater.check(from: self) }
     }
 
     // MARK: - Web view
@@ -133,6 +140,10 @@ final class MainViewController: UIViewController {
     }
 
     @objc private func appBecameActive() {
+        // "Check for updates now" switch in iPhone Settings → Violet
+        let d = UserDefaults.standard
+        if d.bool(forKey: "checkUpdatesNow") { d.set(false, forKey: "checkUpdatesNow"); Updater.check(from: self, force: true) }
+        else { Updater.check(from: self) }
         // Address edited in iOS Settings → reload with the new one
         if let url = Store.url, url != loadedURL, setupView.isHidden { load(url) }
         // Came back after the PC was unreachable → try again automatically

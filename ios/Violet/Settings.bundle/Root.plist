@@ -18,6 +18,23 @@
       <key>AutocapitalizationType</key><string>None</string>
       <key>AutocorrectionType</key><string>No</string>
     </dict>
+    <dict>
+      <key>Type</key><string>PSGroupSpecifier</string>
+      <key>Title</key><string>Updates</string>
+      <key>FooterText</key><string>Violet checks for a new version when you open it. Turn this on and go back to Violet to check right now.</string>
+    </dict>
+    <dict>
+      <key>Type</key><string>PSToggleSwitchSpecifier</string>
+      <key>Title</key><string>Check for updates now</string>
+      <key>Key</key><string>checkUpdatesNow</string>
+      <key>DefaultValue</key><false/>
+    </dict>
+    <dict>
+      <key>Type</key><string>PSTitleValueSpecifier</string>
+      <key>Title</key><string>Version</string>
+      <key>Key</key><string>appVersion</string>
+      <key>DefaultValue</key><string>—</string>
+    </dict>
   </array>
 </dict>
 </plist>
