@@ -1,4 +1,1 @@
-- New: see and control your PC from the phone app (tap the screen button). Tap to click, hold to right-click, two fingers to scroll, Drag mode, zoom, phone keyboard and a special-keys bar
-- Off until you turn it on: Settings → Phone & calls → "Phone can see this PC" (See only / See and control)
-- While your phone is connected the PC shows Violet's glowing border; Ctrl+Alt+End disconnects instantly
-- Works with more than one monitor
+- Ready for the new Violet iPhone app: haptic taps in the screen view, keeps your phone awake while you control your PC, and "Change address" on the pairing screen
