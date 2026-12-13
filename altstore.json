@@ -36,8 +36,14 @@
           "NSMicrophoneUsageDescription": "Violet listens when you talk to it.",
           "NSCameraUsageDescription": "Take a photo to send to Violet."
         }
-      }
+      },
+      "version": "1.2.0",
+      "versionDate": "2026-12-13T21:46:42Z",
+      "versionDescription": "Update alerts: Violet now tells you when a new version is out. Adds Check for updates in iPhone Settings \u2192 Violet.",
+      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.2.0/Violet-1.2.0-unsigned.ipa",
+      "size": 485346
     }
   ],
-  "news": []
+  "news": [],
+  "sourceURL": "https://raw.githubusercontent.com/wwentland5-bit/violet/main/altstore.json"
 }
