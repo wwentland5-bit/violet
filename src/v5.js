@@ -15,9 +15,9 @@ function renderUpdate(st) {
   const s = updState;
   // Title bar pill
   const pill = $('update-pill');
-  pill.hidden = !(s.state === 'ready' || s.state === 'downloading');
-  pill.classList.toggle('ready', s.state === 'ready');
-  $('update-pill-text').textContent = s.state === 'ready' ? `Update to ${s.version}` : `Downloading ${s.percent || 0}%`;
+  pill.hidden = !(s.state === 'ready' || s.state === 'downloading' || s.state === 'manual');
+  pill.classList.toggle('ready', s.state === 'ready' || s.state === 'manual');
+  $('update-pill-text').textContent = s.state === 'ready' ? `Update to ${s.version}` : s.state === 'manual' ? `Get ${s.version}` : `Downloading ${s.percent || 0}%`;
   pill.title = s.state === 'ready' ? 'Click to restart Violet and finish updating' : 'Downloading an update in the background';
   // Settings card
   $('upd-version').textContent = `Violet ${s.current || ''}`;
@@ -25,12 +25,12 @@ function renderUpdate(st) {
   $('upd-dot').style.background = UPD_DOT[s.state] || '#94a3b8';
   $('upd-bar').hidden = s.state !== 'downloading';
   $('upd-bar-fill').style.width = `${s.percent || 0}%`;
-  $('btn-upd-install').hidden = s.state !== 'ready';
-  $('btn-upd-install').textContent = s.state === 'ready' ? `Restart & update to ${s.version}` : 'Restart & update';
+  $('btn-upd-install').hidden = s.state !== 'ready' && s.state !== 'manual';
+  $('btn-upd-install').textContent = s.state === 'ready' ? `Restart & update to ${s.version}` : s.state === 'manual' ? `Download Violet ${s.version} for Mac` : 'Restart & update';
 }
 
 async function installUpdate() {
-  if (updState.state !== 'ready') { toast('No update is ready yet.'); return; }
+  if (updState.state !== 'ready' && updState.state !== 'manual') { toast('No update is ready yet.'); return; }
   if (busy) { toast('Wait for Violet to finish, then try again.'); return; }
   toast('Updating… Violet will reopen in a few seconds.', 6000);
   await window.violet.updates.install();
@@ -77,7 +77,7 @@ window.setupV5 = function () {
   $('set-autoinstall').addEventListener('change', (e) => saveSettings({ autoInstallUpdates: e.target.checked }));
   $('btn-upd-check').addEventListener('click', checkUpdates);
   $('btn-upd-install').addEventListener('click', installUpdate);
-  $('update-pill').addEventListener('click', () => (updState.state === 'ready' ? installUpdate() : openUpdatesSettings()));
+  $('update-pill').addEventListener('click', () => (updState.state === 'ready' || updState.state === 'manual' ? installUpdate() : openUpdatesSettings()));
   $('wn-close').addEventListener('click', () => { $('whats-new').hidden = true; });
 
   window.violet.updates.onStatus((st) => {

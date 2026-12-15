@@ -32,8 +32,12 @@ final class MainViewController: UIViewController {
             v.isHidden = true
         }
         setupView.onConnect = { [weak self] url in self?.connect(to: url) }
+        setupView.onCancel = { [weak self] in self?.reload() }
         offlineView.onRetry = { [weak self] in self?.reload() }
-        offlineView.onChange = { [weak self] in self?.showSetup() }
+        // With more than one computer, "Change" offers the switcher instead
+        offlineView.onChange = { [weak self] in
+            if Store.computers.count > 1 { self?.showAppSettings() } else { self?.showSetup() }
+        }
 
         // Talking to Violet + hearing replies: play through the speaker, mix politely.
         try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default,
@@ -104,23 +108,46 @@ final class MainViewController: UIViewController {
         load(url)
     }
 
-    /// The ⚙ menu inside the app.
+    /// The ⚙ menu inside the app: your computers, updates, reload.
     private func showAppSettings() {
-        let host = Store.url?.host ?? "not set"
+        let current = Store.current
         let sheet = UIAlertController(title: "Violet \(Updater.currentVersion)",
-                                      message: "Connected to \(host)", preferredStyle: .actionSheet)
+                                      message: "Connected to \(current?.label ?? Store.url?.host ?? "nothing yet")", preferredStyle: .actionSheet)
+        // Switch between computers (Windows, Mac…)
+        for c in Store.computers where c.url != current?.url {
+            sheet.addAction(UIAlertAction(title: "Switch to \(c.label)", style: .default) { [weak self] _ in
+                guard let u = URL(string: c.url) else { return }
+                Store.url = u
+                self?.load(u)
+                UISelectionFeedbackGenerator().selectionChanged()
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "Add a computer", style: .default) { [weak self] _ in self?.showSetup(adding: true) })
         sheet.addAction(UIAlertAction(title: "Check for updates", style: .default) { [weak self] _ in
             guard let self else { return }
             Updater.check(from: self, force: true)
         })
         sheet.addAction(UIAlertAction(title: "Reload", style: .default) { [weak self] _ in self?.reload() })
-        sheet.addAction(UIAlertAction(title: "Change PC address", style: .default) { [weak self] _ in self?.showSetup() })
+        if let current {
+            sheet.addAction(UIAlertAction(title: "Remove \(current.name)", style: .destructive) { [weak self] _ in
+                self?.confirmRemove(current)
+            })
+        }
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         if let pop = sheet.popoverPresentationController {   // iPad
             pop.sourceView = view
             pop.sourceRect = CGRect(x: view.bounds.maxX - 60, y: view.safeAreaInsets.top + 30, width: 1, height: 1)
         }
         present(sheet, animated: true)
+    }
+
+    private func confirmRemove(_ c: Computer) {
+        let a = UIAlertController(title: "Remove \(c.name)?", message: "You can add it again any time by scanning its QR code.", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        a.addAction(UIAlertAction(title: "Remove", style: .destructive) { [weak self] _ in
+            if let next = Store.remove(c) { self?.load(next) } else { self?.showSetup() }
+        })
+        present(a, animated: true)
     }
 
     /// violet://connect?host=desktop-1gf5zqe.tail2f8439.ts.net&code=123456
@@ -144,9 +171,9 @@ final class MainViewController: UIViewController {
         }
     }
 
-    private func showSetup() {
+    private func showSetup(adding: Bool = false) {
         UIApplication.shared.isIdleTimerDisabled = false
-        setupView.prefill(Store.url)
+        setupView.prefill(adding ? nil : Store.url, canCancel: Store.url != nil)
         setupView.isHidden = false
         offlineView.isHidden = true
         view.bringSubviewToFront(setupView)
@@ -186,6 +213,10 @@ final class MainViewController: UIViewController {
         if let awake = msg["keepAwake"] as? Bool { UIApplication.shared.isIdleTimerDisabled = awake }
         if msg["changeAddress"] as? Bool == true { showSetup() }
         if msg["openSettings"] as? Bool == true { showAppSettings() }
+        // The PC said who it is: name it in the computer list
+        if let info = msg["pcInfo"] as? [String: Any] {
+            Store.updateCurrent(name: info["name"] as? String ?? "", os: info["os"] as? String ?? "")
+        }
     }
 }
 

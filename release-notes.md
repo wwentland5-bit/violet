@@ -1,2 +1,3 @@
-- New: update Violet on your PC from your phone (sparkle button → Violet on your PC → Check / Install now). Violet restarts and your phone reconnects
-- Violet checks for updates every hour instead of every 4 hours
+- New: Violet for Mac (Apple Silicon). Download the .dmg from the release page
+- New: the iPhone app can connect to several computers (Windows and Mac) and switch between them (needs iPhone app 1.4.0)
+- Fixed: clicking on your second monitor from the phone, with a stronger fix that checks where the pointer really lands

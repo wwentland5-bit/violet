@@ -33,6 +33,14 @@ jobs:
         with:
           node-version: 22
 
+      - name: Check the mouse/keyboard helper compiles
+        # It is compiled on your PC when Violet starts; a mistake would break control.
+        shell: powershell
+        run: |
+          node .github/extract-cs.js
+          Add-Type -TypeDefinition (Get-Content vinput.cs -Raw)
+          Write-Host "Mouse/keyboard helper compiles."
+
       - name: Set version + publish target from this repo
         shell: bash
         env:
@@ -124,3 +132,72 @@ jobs:
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$ID"
             done
           done
+
+  # ------------------------------------------------------------
+  # Mac (Apple Silicon). Unsigned by Apple, ad-hoc signed so it runs.
+  # Adds Violet-mac-arm64-<version>.dmg to the same release.
+  # ------------------------------------------------------------
+  build-mac:
+    needs: build-windows
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          VERSION="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          node -e "
+            const fs = require('fs');
+            const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
+            p.version = process.argv[1];
+            fs.writeFileSync('package.json', JSON.stringify(p, null, 2));
+            fs.writeFileSync('update-source.json', JSON.stringify({ owner, repo }));
+          " "$VERSION"
+
+      - name: Build the mouse/keyboard helper
+        run: |
+          mkdir -p macos/bin
+          swiftc -O -target arm64-apple-macos12 macos/violet-input.swift -o macos/bin/violet-input
+          file macos/bin/violet-input
+
+      - name: Build speech recognition (whisper.cpp)
+        run: |
+          git clone --depth 1 https://github.com/ggml-org/whisper.cpp /tmp/whisper.cpp
+          cmake -S /tmp/whisper.cpp -B /tmp/whisper.cpp/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+            -DWHISPER_BUILD_TESTS=OFF -DGGML_METAL_EMBED_LIBRARY=ON -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0
+          cmake --build /tmp/whisper.cpp/build --config Release -j 4 --target whisper-cli
+          cp /tmp/whisper.cpp/build/bin/whisper-cli macos/bin/whisper-cli
+          otool -L macos/bin/whisper-cli
+          macos/bin/whisper-cli --help | head -3 || true
+
+      - name: Install packages
+        run: npm install --no-fund --no-audit
+
+      - name: Build the app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --mac dir --arm64 --publish never
+
+      - name: Sign (ad-hoc) and make the .dmg
+        run: |
+          APP="$(ls -d dist/mac-arm64/*.app | head -1)"
+          ls "$APP/Contents/Resources/bin"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep "$APP"
+          mkdir -p dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname "Violet" -srcfolder dmg -ov -format UDZO "Violet-mac-arm64-$VERSION.dmg"
+          ls -la *.dmg
+
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "v$VERSION" "Violet-mac-arm64-$VERSION.dmg" --clobber

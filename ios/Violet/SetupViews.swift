@@ -52,7 +52,9 @@ private final class OrbView: UIView {
 
 final class SetupView: UIView, UITextFieldDelegate {
     var onConnect: ((URL) -> Void)?
+    var onCancel: (() -> Void)?
     private let field = UITextField()
+    private let cancelButton = button("Cancel", primary: false)
     private let status = label("", size: 14, weight: .regular, color: Theme.muted)
     private let connectButton = button("Connect", primary: true)
     private var bottom: NSLayoutConstraint!
@@ -74,8 +76,8 @@ final class SetupView: UIView, UITextFieldDelegate {
             orb.bottomAnchor.constraint(equalTo: orbHolder.bottomAnchor)
         ])
 
-        let title = label("Connect to your PC", size: 26, weight: .bold, color: Theme.text)
-        let sub = label("On your PC, open Violet → Settings → Phone & calls and type the address shown there (it ends in .ts.net). Tailscale must be on for this phone.",
+        let title = label("Connect a computer", size: 26, weight: .bold, color: Theme.text)
+        let sub = label("Easiest: on the computer, open Violet → Settings → Phone & calls → Connect iPhone app and scan the QR with your camera. Or type its address (it ends in .ts.net). Windows and Mac both work.",
                         size: 15, weight: .regular, color: Theme.muted)
 
         field.placeholder = "yourpc.tail1234.ts.net"
@@ -99,8 +101,10 @@ final class SetupView: UIView, UITextFieldDelegate {
         field.attributedPlaceholder = NSAttributedString(string: field.placeholder ?? "", attributes: [.foregroundColor: Theme.muted.withAlphaComponent(0.6)])
 
         connectButton.addTarget(self, action: #selector(tapConnect), for: .touchUpInside)
+        cancelButton.addTarget(self, action: #selector(tapCancel), for: .touchUpInside)
+        cancelButton.isHidden = true
 
-        let stack = UIStackView(arrangedSubviews: [orbHolder, title, sub, field, connectButton, status])
+        let stack = UIStackView(arrangedSubviews: [orbHolder, title, sub, field, connectButton, cancelButton, status])
         stack.axis = .vertical
         stack.alignment = .fill
         stack.spacing = 16
@@ -121,14 +125,16 @@ final class SetupView: UIView, UITextFieldDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func prefill(_ url: URL?) {
+    func prefill(_ url: URL?, canCancel: Bool = false) {
         field.text = url?.host
+        cancelButton.isHidden = !canCancel
         status.text = ""
         status.textColor = Theme.muted
         connectButton.isEnabled = true
     }
 
     @objc private func dismissKeyboard() { endEditing(true) }
+    @objc private func tapCancel() { endEditing(true); onCancel?() }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool { tapConnect(); return true }
 
@@ -179,7 +185,7 @@ final class OfflineView: UIView {
         backgroundColor = Theme.background
         let title = label("Can't reach your PC", size: 24, weight: .bold, color: Theme.text)
         let retry = button("Try again", primary: true)
-        let change = button("Change address", primary: false)
+        let change = button(Store.computers.count > 1 ? "Switch computer" : "Change address", primary: false)
         retry.addTarget(self, action: #selector(tapRetry), for: .touchUpInside)
         change.addTarget(self, action: #selector(tapChange), for: .touchUpInside)
         let stack = UIStackView(arrangedSubviews: [title, detail, retry, change])

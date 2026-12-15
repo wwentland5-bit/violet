@@ -454,6 +454,7 @@
     try {
       const data = await (await api('/api/hello')).json();
       window.dispatchEvent(new CustomEvent('violet:hello', { detail: data }));  // personalize.js: match the PC theme
+      native({ pcInfo: { name: data.pcName || '', os: data.pcOs || '' } });   // iPhone app: name this computer in its list
       messages.innerHTML = '';
       for (const m of (data.history || []).slice(-20)) addMsg(m.role === 'user' ? 'user' : 'assistant', m.text);
       emptyState();

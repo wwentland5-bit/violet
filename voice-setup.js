@@ -149,6 +149,9 @@ async function installVoiceFeatures(voice, onProgress = () => {}) {
     detail: total ? `${(got / 1048576).toFixed(0)} / ${(total / 1048576).toFixed(0)} MB` : ''
   });
 
+  if (!st.whisper && process.platform === 'darwin') {
+    throw new Error('Speech recognition is missing from this Mac build. Download the newest Violet for Mac.');
+  }
   if (!st.whisper) {
     const zip = path.join(tmp, 'whisper-bin-x64.zip');
     let lastErr;
@@ -167,7 +170,8 @@ async function installVoiceFeatures(voice, onProgress = () => {}) {
     await download(URLS.whisperModel, path.join(whisperDir, 'ggml-base.en-q5_1.bin'), step('Downloading English speech model'));
     done.push('speech model');
   }
-  if (!st.piper) {
+  // Mac uses its built-in voice; Piper's download is Windows-only
+  if (!voice.piperExe() && process.platform !== 'darwin') {
     const zip = path.join(tmp, 'piper_windows_amd64.zip');
     await download(URLS.piperZip, zip, step('Downloading Piper voices'));
     onProgress({ step: 'Unpacking Piper', percent: 100 });
@@ -175,7 +179,7 @@ async function installVoiceFeatures(voice, onProgress = () => {}) {
     fs.rmSync(zip, { force: true });
     done.push('Piper');
   }
-  if (!voice.listVoices().length) {
+  if (voice.piperExe() && !voice.listVoices().some(v => v.file)) {
     await download(URLS.voiceJson, path.join(voicesDir, `${DEFAULT_VOICE}.json`), step('Downloading the Lessac voice'));
     await download(URLS.voiceOnnx, path.join(voicesDir, DEFAULT_VOICE), step('Downloading the Lessac voice'));
     done.push('Lessac voice');

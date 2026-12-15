@@ -97,6 +97,14 @@ function run(exe, args, { input, cwd, timeout = 60000 } = {}) {
   });
 }
 
+const MAC_VOICE = 'mac-say';
+
+/** Programs shipped inside the app (Mac build: Resources/bin). */
+function bundledTool(name) {
+  const spots = [process.resourcesPath && path.join(process.resourcesPath, 'bin', name), path.join(__dirname, 'macos', 'bin', name)].filter(Boolean);
+  return spots.find(p => { try { return fs.statSync(p).isFile(); } catch { return false; } }) || null;
+}
+
 class VoiceEngines {
   constructor({ userDir }) {
     this.piperDir = path.join(userDir, 'piper');
@@ -108,14 +116,20 @@ class VoiceEngines {
   }
 
   piperExe() { return findFile(this.piperDir, ['piper.exe', 'piper']); }
-  whisperExe() { return findFile(this.whisperDir, ['whisper-cli.exe', 'main.exe', 'whisper.exe', 'whisper-cli']); }
+  whisperExe() {
+    return findFile(this.whisperDir, ['whisper-cli.exe', 'main.exe', 'whisper.exe', 'whisper-cli']) || bundledTool('whisper-cli');
+  }
+  /** Mac: the built-in voice ("say") works with no download. */
+  get macVoice() { return process.platform === 'darwin'; }
 
   listVoices() {
     // Voices can live in voices\ or anywhere inside piper\
     const files = [...findAll(this.voicesDir, n => n.endsWith('.onnx')), ...findAll(this.piperDir, n => n.endsWith('.onnx'))];
-    return files
+    const list = this.piperExe() ? files
       .filter(f => fs.existsSync(`${f}.json`)) // Piper needs the matching config file
-      .map(f => ({ id: path.basename(f), name: prettyVoice(f), file: f }));
+      .map(f => ({ id: path.basename(f), name: prettyVoice(f), file: f })) : [];
+    if (this.macVoice) list.push({ id: MAC_VOICE, name: 'Mac voice (built in)', file: null });
+    return list;
   }
 
   listModels() {
@@ -128,7 +142,7 @@ class VoiceEngines {
     const voices = this.listVoices();
     const models = this.listModels();
     return {
-      piper: !!this.piperExe(),
+      piper: !!this.piperExe() || this.macVoice,
       whisper: !!this.whisperExe(),
       voices: voices.map(({ id, name }) => ({ id, name })),
       models: models.map(({ id, sizeMB }) => ({ id, sizeMB })),
@@ -138,6 +152,7 @@ class VoiceEngines {
 
   /** Piper: text -> .wav file -> file:// URL the panel can play. */
   async speak(text, voiceId, speed = 1) {
+    if (this.macVoice && (voiceId === MAC_VOICE || !this.piperExe())) return this.speakMac(text, speed);
     const exe = this.piperExe();
     if (!exe) throw new Error('Piper isn\'t installed yet. See Settings → Voice for setup.');
     const voice = this.listVoices().find(v => v.id === voiceId) || this.listVoices()[0];
@@ -153,6 +168,18 @@ class VoiceEngines {
     await run(exe, args, {
       input: String(text).replace(/\s+/g, ' ').trim() + '\n',
       cwd: path.dirname(exe), // piper looks for espeak-ng-data next to itself
+      timeout: 60000
+    });
+    return `${pathToFileURL(out).href}?v=${Date.now()}`;
+  }
+
+  /** Mac: the built-in "say" voice → 16-bit WAV (same format Piper makes). */
+  async speakMac(text, speed = 1) {
+    const out = path.join(this.tmpDir, `tts-${this.ttsCounter++ % 4}.wav`);
+    const rate = String(Math.round(185 * Math.max(0.5, Math.min(2, Number(speed) || 1))));
+    // Text goes in through stdin ("-f -"), never on the command line
+    await run('/usr/bin/say', ['--file-format=WAVE', '--data-format=LEI16@22050', '-r', rate, '-o', out, '-f', '-'], {
+      input: String(text).replace(/\s+/g, ' ').trim() + '\n',
       timeout: 60000
     });
     return `${pathToFileURL(out).href}?v=${Date.now()}`;

@@ -170,7 +170,8 @@ class PhoneServer {
     if (!dev) return this.json(res, 401, { error: 'This phone isn\'t paired (or was removed). Pair it again.' });
 
     if (p === '/api/hello' && req.method === 'GET') {
-      return this.json(res, 200, { ok: true, name: 'Violet', device: dev.name, history: this.history(), calls: this.calls.cards(), pcTheme: this.themeName ? this.themeName() : '' });
+      return this.json(res, 200, { ok: true, name: 'Violet', device: dev.name, history: this.history(), calls: this.calls.cards(), pcTheme: this.themeName ? this.themeName() : '',
+        pcName: require('os').hostname(), pcOs: ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux' })[process.platform] || process.platform });
     }
 
     if (p === '/api/chat' && req.method === 'POST') {

@@ -34,6 +34,12 @@ const { CallManager } = require('./calls');
 const { SipCaller } = require('./sipcall');
 const { ScreenShare } = require('./screenshare');
 const { execFile } = require('child_process');
+// Mac apps started from the Dock get a tiny PATH; add the usual places for
+// Claude Code, Node (npm installs), Homebrew and Tailscale.
+if (process.platform === 'darwin') {
+  const extra = ['/opt/homebrew/bin', '/usr/local/bin', require('path').join(require('os').homedir(), '.local', 'bin')];
+  process.env.PATH = [...new Set([...extra, ...(process.env.PATH || '/usr/bin:/bin').split(':')])].join(':');
+}
 
 // ---------- Paths ----------
 // Everything user-editable lives in %APPDATA%\Violet so it survives updates.

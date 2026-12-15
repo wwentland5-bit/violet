@@ -23,9 +23,38 @@ public static class VInput {
   [StructLayout(LayoutKind.Sequential)] public struct INPUT { public uint type; public InputUnion u; }
 
   [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
-  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll", EntryPoint = "SetCursorPos")] static extern bool RawSetCursorPos(int x, int y);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+
+  // Move the pointer, then check where it really is. If Windows put it somewhere
+  // else (scaling mix-ups on a second monitor), move it again with an absolute
+  // move across the whole multi-monitor desktop.
+  static bool SetCursorPos(int x, int y) {
+    PerMonitor();
+    RawSetCursorPos(x, y);
+    POINT p;
+    if (GetCursorPos(out p) && Math.Abs(p.X - x) <= 2 && Math.Abs(p.Y - y) <= 2) return true;
+    int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77), vw = GetSystemMetrics(78), vh = GetSystemMetrics(79);
+    if (vw <= 1 || vh <= 1) return false;
+    var i = new INPUT(); i.type = 0;
+    i.u.mi.dx = (int)Math.Round((x - vx) * 65535.0 / (vw - 1));
+    i.u.mi.dy = (int)Math.Round((y - vy) * 65535.0 / (vh - 1));
+    i.u.mi.dwFlags = 0x0001 | 0x8000 | 0x4000;   // MOVE | ABSOLUTE | VIRTUALDESK
+    SendInput(1, new[] { i }, Marshal.SizeOf(typeof(INPUT)));
+    return true;
+  }
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
+
+  // PowerShell may already have picked a DPI mode for the whole process (then the
+  // process-wide call above is ignored). The per-thread setting always wins, so set
+  // it right before every mouse action: coordinates are then real pixels on every monitor.
+  static void PerMonitor() {
+    try { if (SetThreadDpiAwarenessContext(new IntPtr(-4)) == IntPtr.Zero) SetThreadDpiAwarenessContext(new IntPtr(-3)); } catch { }
+  }
 
   // Per-monitor DPI awareness: screen coordinates are real pixels on EVERY monitor,
   // even when monitors use different scaling (e.g. 125% + 100%). Without this,
@@ -55,9 +84,10 @@ public static class VInput {
   // Arrow keys, Home/End, PgUp/PgDn, Ins/Del and Win keys need the "extended" flag.
   static uint Ext(ushort vk) { return ((vk >= 0x21 && vk <= 0x2E) || vk == 0x5B || vk == 0x5C) ? 1u : 0u; }
 
-  public static void Move(int x, int y) { SetCursorPos(x, y); }
+  public static void Move(int x, int y) { PerMonitor(); SetCursorPos(x, y); }
 
   public static void Click(int x, int y, string button, int count) {
+    PerMonitor();
     SetCursorPos(x, y); Thread.Sleep(40);
     uint down = button == "right" ? 0x0008u : (button == "middle" ? 0x0020u : 0x0002u);
     uint up = down << 1;
@@ -65,6 +95,7 @@ public static class VInput {
   }
 
   public static void Drag(int x1, int y1, int x2, int y2) {
+    PerMonitor();
     SetCursorPos(x1, y1); Thread.Sleep(60);
     Send(new[] { M(0x0002, 0) });
     for (int s = 1; s <= 25; s++) { SetCursorPos(x1 + (x2 - x1) * s / 25, y1 + (y2 - y1) * s / 25); Thread.Sleep(15); }
@@ -73,6 +104,7 @@ public static class VInput {
   }
 
   public static void Scroll(int x, int y, int notches) {
+    PerMonitor();
     SetCursorPos(x, y); Thread.Sleep(40);
     Send(new[] { M(0x0800, unchecked((uint)(notches * 120))) });
   }
@@ -153,6 +185,17 @@ function parseKeys(combo) {
 
 const b64 = (s) => Buffer.from(String(s), 'utf8').toString('base64');
 
+/** Where the Mac helper lives: inside the app (Resources/bin) or next to the source when developing. */
+function macHelperPath() {
+  const fs = require('fs');
+  const path = require('path');
+  const spots = [
+    process.resourcesPath && path.join(process.resourcesPath, 'bin', 'violet-input'),
+    path.join(__dirname, 'macos', 'bin', 'violet-input')
+  ].filter(Boolean);
+  return spots.find(p => { try { return fs.statSync(p).isFile(); } catch { return false; } }) || null;
+}
+
 class InputDriver {
   constructor() {
     this.proc = null;
@@ -163,16 +206,24 @@ class InputDriver {
 
   start() {
     if (this.ready) return this.ready;
-    if (process.platform !== 'win32') {
-      return Promise.reject(new Error('Mouse and keyboard control only works on Windows.'));
+    if (process.platform !== 'win32' && process.platform !== 'darwin') {
+      return Promise.reject(new Error('Mouse and keyboard control works on Windows and Mac.'));
     }
     this.ready = new Promise((resolve, reject) => {
-      // -EncodedCommand = script passed as base64 UTF-16, so no quoting problems at all.
-      const encoded = Buffer.from(PS_SCRIPT, 'utf16le').toString('base64');
-      const proc = spawn('powershell.exe', [
-        '-NoProfile', '-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-        '-EncodedCommand', encoded
-      ], { windowsHide: true });
+      let proc;
+      if (process.platform === 'darwin') {
+        // Mac: the small Swift helper (macos/violet-input.swift), same commands
+        const helper = macHelperPath();
+        if (!helper) { reject(new Error('The Mac input helper is missing from this build.')); return; }
+        proc = spawn(helper, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+      } else {
+        // -EncodedCommand = script passed as base64 UTF-16, so no quoting problems at all.
+        const encoded = Buffer.from(PS_SCRIPT, 'utf16le').toString('base64');
+        proc = spawn('powershell.exe', [
+          '-NoProfile', '-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+          '-EncodedCommand', encoded
+        ], { windowsHide: true });
+      }
       this.proc = proc;
 
       let buf = '';

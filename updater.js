@@ -110,6 +110,14 @@ class Updater {
       this.setState({ state: 'off', message: 'Automatic updates are off.' });
       return;
     }
+    if (process.platform === 'darwin') {
+      // Mac: auto-install needs Apple's paid signing, so Violet checks GitHub and
+      // offers the new .dmg to download instead.
+      this.setState({ state: 'idle', repo: `${repo.owner}/${repo.repo}`, message: '' });
+      setTimeout(() => this.check(false), FIRST_CHECK_MS);
+      this.timer = setInterval(() => this.check(false), CHECK_EVERY_MS);
+      return;
+    }
     this.wire();
     autoUpdater.setFeedURL({ provider: 'github', owner: repo.owner, repo: repo.repo, releaseType: 'release' });
     autoUpdater.autoDownload = true;
@@ -146,8 +154,32 @@ class Updater {
   /** Your typed setting wins; otherwise the repo GitHub baked in at build time. */
   repo() { return parseRepo(this.getSettings().updateRepo) || parseRepo(bakedRepo(this.app)); }
 
+  /** Mac: look at the newest GitHub release for a Violet .dmg. */
+  async checkMac(manual) {
+    const repo = this.repo();
+    this.setState({ state: 'checking', message: 'Checking for updates…' });
+    try {
+      const res = await fetch(`https://api.github.com/repos/${repo.owner}/${repo.repo}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+      if (!res.ok) throw new Error(`GitHub said ${res.status}`);
+      const rel = await res.json();
+      const version = String(rel.tag_name || '').replace(/^v/, '');
+      const dmg = (rel.assets || []).find(a => /mac.*\.dmg$/i.test(a.name));
+      const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+      if (dmg && newer(version, this.app.getVersion())) {
+        this.setState({ state: 'manual', version, url: dmg.browser_download_url, notes: rel.body || '',
+          message: `Violet ${version} for Mac is ready to download. Open it and drag Violet into Applications.`, lastChecked: Date.now() });
+      } else {
+        this.setState({ state: 'up-to-date', message: 'Violet is up to date.', lastChecked: Date.now() });
+      }
+    } catch (err) {
+      this.setState({ state: manual ? 'error' : 'idle', message: manual ? `Couldn't check for updates: ${err.message}` : '', lastChecked: Date.now() });
+    }
+    return this.state;
+  }
+
   async check(manual = true) {
     if (!this.app.isPackaged || !this.repo()) { this.configure(); return this.state; }
+    if (process.platform === 'darwin') return this.checkMac(manual);
     if (['downloading', 'ready'].includes(this.state.state)) return this.state;
     try { await autoUpdater.checkForUpdates(); }
     catch (err) { if (manual) this.setState({ state: 'error', message: friendlyError(err), lastChecked: Date.now() }); }
@@ -166,6 +198,10 @@ class Updater {
 
   /** Quit, run the installer silently, and start the new version. */
   install(quietRestart = false) {
+    if (this.state.state === 'manual' && this.state.url) {   // Mac: download the new .dmg
+      require('electron').shell.openExternal(this.state.url);
+      return true;
+    }
     if (this.state.state !== 'ready') return false;
     const s = this.getSettings();
     s.restartHidden = !!quietRestart; // after an automatic update, come back hidden in the tray

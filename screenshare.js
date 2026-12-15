@@ -15,7 +15,18 @@
 const { desktopCapturer, screen } = require('electron');
 const { parseKeys } = require('./input');
 
-const IDLE_MS = 8000;  // no frames/actions for this long = phone disconnected
+const IDLE_MS = 8000;
+
+/**
+ * The phone's key bar speaks Windows. On a Mac, turn those into what a Mac
+ * person would press: Ctrl+C → Cmd+C, Alt+Tab → Cmd+Tab, Alt+F4 → Cmd+Q,
+ * Win+D → F11 (show desktop), Win → Cmd+Space (Spotlight).
+ */
+function macCombo(combo) {
+  const special = { 'alt+tab': 'cmd+tab', 'alt+f4': 'cmd+q', 'win+d': 'f11', win: 'cmd+space' };
+  if (special[combo]) return special[combo];
+  return combo.replace(/\bctrl\b/g, 'cmd');
+}  // no frames/actions for this long = phone disconnected
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const clamp01 = (v) => clamp(Number(v) || 0, 0, 1);
 
@@ -114,6 +125,8 @@ class ScreenShare {
       const s = screen.dipToScreenPoint(p);
       return { x: Math.round(s.x), y: Math.round(s.y) };
     }
+    // Mac: the input helper takes points, the same units Electron uses
+    if (process.platform === 'darwin') return { x: Math.round(p.x), y: Math.round(p.y) };
     return { x: Math.round(p.x * d.scaleFactor), y: Math.round(p.y * d.scaleFactor) };
   }
 
@@ -151,8 +164,10 @@ class ScreenShare {
         const combo = String(a.keys || '').toLowerCase();
         // Ctrl+Alt+Del can't be sent by any app (Windows blocks it); say so clearly.
         if (/ctrl\+alt\+(del|delete)/.test(combo)) throw Object.assign(new Error('Windows doesn\'t let apps press Ctrl+Alt+Del.'), { status: 400 });
+        let keysToSend = combo;
+        if (process.platform === 'darwin') keysToSend = macCombo(combo);
         let vks;
-        try { vks = parseKeys(combo); } catch (err) { throw Object.assign(err, { status: 400 }); }
+        try { vks = parseKeys(keysToSend); } catch (err) { throw Object.assign(err, { status: 400 }); }
         return this.input.keys(vks);
       }
       default: throw Object.assign(new Error('Unknown action.'), { status: 400 });

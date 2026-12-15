@@ -63,6 +63,7 @@
     const v = `Violet ${st.current || st.version || ''}`.trim();  // current = installed; version = the new one when ready
     btn.hidden = false; btn.disabled = false;
     if (st.state === 'ready') { $('pcu-text').textContent = `${v} · ${st.version || 'new version'} is ready`; btn.textContent = 'Install now'; btn.dataset.act = 'install'; }
+    else if (st.state === 'manual') { $('pcu-text').textContent = `${v} · ${st.version} is out. On the Mac, click the green "Get ${st.version}" button.`; btn.hidden = true; }
     else if (st.state === 'downloading') { $('pcu-text').textContent = `${v} · downloading update ${st.percent || 0}%`; btn.hidden = true; }
     else if (st.state === 'checking') { $('pcu-text').textContent = `${v} · checking…`; btn.hidden = true; }
     else if (st.state === 'error') { $('pcu-text').textContent = `${v} · ${st.message || 'update check failed'}`; btn.textContent = 'Try again'; btn.dataset.act = 'check'; }
