@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      KEY_DIR: ${{ github.workspace }}/../violet-key
+      KEY_DIR: /home/runner/violet-key
       SECRET_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
