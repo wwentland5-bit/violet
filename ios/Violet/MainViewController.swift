@@ -55,6 +55,9 @@ final class MainViewController: UIViewController {
                                                name: UIApplication.didBecomeActiveNotification, object: nil)
 
         if let url = Store.url { load(url) } else { showSetup() }
+        // Get the newest phone screens; the very first copy is shown right away
+        let hadCopy = PhoneUI.cached != nil
+        PhoneUI.refresh(force: !hadCopy) { [weak self] v in if v != nil, !hadCopy, self?.setupView.isHidden == true { self?.reload() } }
         UserDefaults.standard.set(Updater.currentVersion, forKey: "appVersion")  // shown in iPhone Settings → Violet
     }
 
@@ -97,13 +100,35 @@ final class MainViewController: UIViewController {
         ])
     }
 
-    private func load(_ url: URL) {
+    /// Open a computer. Uses the newest phone screens from GitHub (PhoneUI) on top of
+    /// that computer, unless the computer's own Violet is newer or there's no copy yet.
+    private func load(_ url: URL, pair: String? = nil) {
         loadedURL = url
         setupView.isHidden = true
         hideComputers()
         webView.isHidden = false
-        webView.load(URLRequest(url: url, cachePolicy: .reloadRevalidatingCacheData, timeoutInterval: 15))
+        var c = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        if let pair, pair.count == 6 { c.queryItems = [URLQueryItem(name: "pair", value: pair)] }
+        let target = c.url ?? url
+        let fromComputer = { [weak self] in
+            self?.usingBundle = false
+            self?.webView.load(URLRequest(url: target, cachePolicy: pair == nil ? .reloadRevalidatingCacheData : .reloadIgnoringLocalCacheData, timeoutInterval: 15))
+        }
+        guard let ui = PhoneUI.cached else { fromComputer(); return }
+        Probe.info(url) { [weak self] s in
+            guard let self, self.loadedURL == url else { return }
+            if s.state == .offline {
+                self.showOffline(NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotConnectToHost,
+                                         userInfo: [NSLocalizedDescriptionKey: "The computer didn't answer."]))
+                return
+            }
+            if !s.version.isEmpty, versionIsNewer(s.version, than: ui.version) { fromComputer(); return }
+            if !s.version.isEmpty { Store.update(url: url.absoluteString, name: s.name, os: s.os, version: s.version) }
+            self.usingBundle = true
+            self.webView.loadHTMLString(ui.html, baseURL: target)   // counts as the computer's own page
+        }
     }
+    private var usingBundle = false
 
     private func reload() {
         guard let url = Store.url else { showSetup(); return }
@@ -120,12 +145,15 @@ final class MainViewController: UIViewController {
         let current = Store.current
         var info = "Connected to \(current?.label ?? Store.url?.host ?? "nothing yet")"
         if let v = current?.version, !v.isEmpty { info += " · Violet \(v)" }
+        info += usingBundle ? "\nPhone screens: \(PhoneUI.cached?.version ?? "?") (newest, from GitHub)" : "\nPhone screens: from the computer"
+
         let sheet = UIAlertController(title: "Violet app \(Updater.currentVersion)", message: info, preferredStyle: .actionSheet)
         sheet.addAction(UIAlertAction(title: "Your computers (\(Store.computers.count))", style: .default) { [weak self] _ in self?.showComputers() })
         sheet.addAction(UIAlertAction(title: "Add a computer", style: .default) { [weak self] _ in self?.showSetup(adding: true) })
         sheet.addAction(UIAlertAction(title: "Check for updates", style: .default) { [weak self] _ in
             guard let self else { return }
             Updater.check(from: self, force: true)
+            PhoneUI.refresh(force: true) { v in if v != nil { self.reload() } }   // newer phone screens → show them now
         })
         sheet.addAction(UIAlertAction(title: "Reload", style: .default) { [weak self] _ in self?.reload() })
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
@@ -145,16 +173,8 @@ final class MainViewController: UIViewController {
         let code = value("code").filter(\.isNumber)
         Store.url = base
         loadViewIfNeeded()
-        var c = URLComponents(url: base, resolvingAgainstBaseURL: false)!
-        if code.count == 6 { c.queryItems = [URLQueryItem(name: "pair", value: code)] }
-        if let target = c.url {
-            loadedURL = base
-            setupView.isHidden = true
-            hideComputers()
-            webView.isHidden = false
-            webView.load(URLRequest(url: target, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-        }
+        load(base, pair: code)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
     private func showSetup(adding: Bool = false) {
@@ -189,6 +209,7 @@ final class MainViewController: UIViewController {
         let d = UserDefaults.standard
         if d.bool(forKey: "checkUpdatesNow") { d.set(false, forKey: "checkUpdatesNow"); Updater.check(from: self, force: true) }
         else { Updater.check(from: self) }
+        PhoneUI.refresh()   // at most every 3 hours; used the next time a computer opens
         // Address edited in iOS Settings → reload with the new one
         if let url = Store.url, url != loadedURL, setupView.isHidden { load(url) }
         // Back in the app with the computer list open → check them all again now
@@ -212,6 +233,7 @@ final class MainViewController: UIViewController {
         if let awake = msg["keepAwake"] as? Bool { UIApplication.shared.isIdleTimerDisabled = awake }
         if msg["changeAddress"] as? Bool == true { showSetup() }
         if msg["openSettings"] as? Bool == true { showAppSettings() }
+        if msg["reload"] as? Bool == true { reload() }
         // The PC said who it is: name it in the computer list
         if let info = msg["pcInfo"] as? [String: Any] {
             Store.updateCurrent(name: info["name"] as? String ?? "", os: info["os"] as? String ?? "", version: info["version"] as? String ?? "")
@@ -226,6 +248,12 @@ extension MainViewController: WKNavigationDelegate {
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
         let sameSite = url.host == Store.url?.host
+        // A page reload would swap in the computer's own (maybe older) screens → reopen ours
+        if usingBundle, sameSite, action.targetFrame?.isMainFrame == true, action.navigationType == .reload {
+            decisionHandler(.cancel)
+            reload()
+            return
+        }
         let isWeb = url.scheme == "http" || url.scheme == "https"
         // Links to other sites (YouTube, articles…) and tel:/mailto: open outside the app
         if (!sameSite && isWeb && action.navigationType == .linkActivated) || (!isWeb && url.scheme != "about" && url.scheme != "blob" && url.scheme != "data") {

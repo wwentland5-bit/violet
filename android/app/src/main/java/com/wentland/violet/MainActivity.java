@@ -143,12 +143,20 @@ public class MainActivity extends Activity {
             if (currentUrl() != null) load(currentUrl(), null); else showSetup(false);
         }
         ui.postDelayed(() -> checkForUpdate(false), 4000);
+        boolean hadUi = cachedUi() != null;
+        refreshUi(!hadUi, () -> { if (!hadUi && currentUrl() != null && setupView.getVisibility() != View.VISIBLE) load(currentUrl(), null); });
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         handleLink(intent);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshUi(false, null);   // used the next time a computer opens
     }
 
     @Override
@@ -222,11 +230,87 @@ public class MainActivity extends Activity {
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
+    // ---------------- Newest phone screens from GitHub ----------------
+    // Every release has violet-phone.html (the whole phone app in one file). We keep a
+    // copy and show it ON TOP of the open computer (it counts as that computer's page),
+    // so new phone screens don't wait for every computer to update.
+    private static final String UI_SOURCE = "https://github.com/wwentland5-bit/violet/releases/latest/download/violet-phone.html";
+    private boolean usingBundle = false;
+
+    private java.io.File uiFile() { return new java.io.File(getFilesDir(), "violet-phone.html"); }
+
+    static String uiVersion(String html) {
+        int i = html.indexOf("name=\"violet-ui\" content=\"");
+        if (i < 0) return "";
+        int a = i + "name=\"violet-ui\" content=\"".length(), b = html.indexOf('"', a);
+        return b < 0 ? "" : html.substring(a, b).replaceAll("[^0-9.]", "");
+    }
+
+    private String cachedUi() {
+        try {
+            byte[] d = java.nio.file.Files.readAllBytes(uiFile().toPath());
+            String html = new String(d, java.nio.charset.StandardCharsets.UTF_8);
+            return uiVersion(html).isEmpty() ? null : html;
+        } catch (Exception e) { return null; }
+    }
+
+    /** Download newer phone screens (at most every 3 hours unless forced). */
+    private void refreshUi(boolean force, Runnable whenNew) {
+        long last = prefs.getLong("uiChecked", 0);
+        if (!force && System.currentTimeMillis() - last < 3L * 3600 * 1000) return;
+        prefs.edit().putLong("uiChecked", System.currentTimeMillis()).apply();
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(UI_SOURCE).openConnection();
+                c.setInstanceFollowRedirects(true);
+                c.setConnectTimeout(15000); c.setReadTimeout(20000);
+                if (c.getResponseCode() != 200) return;
+                String html = read(c);
+                String v = uiVersion(html), old = cachedUi();
+                if (v.isEmpty() || !html.contains("</html>") || html.length() > 4_000_000) return;
+                if (old != null && newer(uiVersion(old), v)) return;
+                java.io.File tmp = new java.io.File(getFilesDir(), "violet-phone.tmp");
+                java.nio.file.Files.write(tmp.toPath(), html.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if (tmp.renameTo(uiFile()) && whenNew != null) ui.post(whenNew);
+            } catch (Exception ignored) { }
+        }).start();
+    }
+
+    /** The computer's own Violet version (null = didn't answer, "" = too old to say). */
+    private String probe(String base) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(base + "api/info").openConnection();
+            c.setConnectTimeout(5000); c.setReadTimeout(5000);
+            if (c.getResponseCode() == 200) {
+                JSONObject j = new JSONObject(read(c));
+                if ("Violet".equals(j.optString("app"))) { nameAt(base, j.optString("name"), j.optString("os")); return j.optString("version"); }
+            }
+            return "";
+        } catch (Exception e) {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(base + "manifest.webmanifest").openConnection();
+                c.setConnectTimeout(5000); c.setReadTimeout(5000);
+                return c.getResponseCode() == 200 ? "" : null;
+            } catch (Exception e2) { return null; }
+        }
+    }
+
     private void load(String base, String pairCode) {
         setCurrent(base);
         String target = pairCode == null ? base : base + "?pair=" + pairCode;
         showWebOnly();
-        web.loadUrl(target);
+        String html = cachedUi();
+        if (html == null) { usingBundle = false; web.loadUrl(target); return; }
+        new Thread(() -> {
+            String v = probe(base);
+            ui.post(() -> {
+                if (!base.equals(currentUrl())) return;          // switched meanwhile
+                if (v == null) { showOffline("The computer didn't answer."); return; }
+                if (!v.isEmpty() && newer(v, uiVersion(html))) { usingBundle = false; web.loadUrl(target); return; }
+                usingBundle = true;
+                web.loadDataWithBaseURL(target, html, "text/html", "utf-8", target);
+            });
+        }).start();
     }
 
     private void showWebOnly() {
@@ -286,6 +370,7 @@ public class MainActivity extends Activity {
                     }
                     if (m.optBoolean("changeAddress")) showSetup(currentUrl() != null);
                     if (m.optBoolean("openSettings")) showAppSettings();
+                    if (m.optBoolean("reload") && currentUrl() != null) load(currentUrl(), null);
                     JSONObject info = m.optJSONObject("pcInfo");
                     if (info != null) nameCurrent(info.optString("name"), info.optString("os"));
                 } catch (Exception ignored) { }
@@ -293,12 +378,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void nameCurrent(String name, String os) {
+    private void nameCurrent(String name, String os) { nameAt(currentUrl(), name, os); }
+
+    private synchronized void nameAt(String url, String name, String os) {
         JSONArray a = computers();
         try {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject c = a.getJSONObject(i);
-                if (c.optString("url").equals(currentUrl())) {
+                if (c.optString("url").equals(url)) {
                     if (!name.isEmpty()) c.put("name", name.length() > 40 ? name.substring(0, 40) : name);
                     if (!os.isEmpty()) c.put("os", os);
                 }
@@ -336,14 +423,14 @@ public class MainActivity extends Activity {
             acts.add(() -> load(url, null));
         }
         items.add("Add a computer"); acts.add(() -> showSetup(true));
-        items.add("Check for updates"); acts.add(() -> checkForUpdate(true));
-        items.add("Reload"); acts.add(() -> web.reload());
+        items.add("Check for updates"); acts.add(() -> { checkForUpdate(true); refreshUi(true, () -> { if (currentUrl() != null) load(currentUrl(), null); }); });
+        items.add("Reload"); acts.add(() -> { if (currentUrl() != null) load(currentUrl(), null); });
         if (cur != null) {
             final JSONObject rm = cur;
             items.add("Remove " + cur.optString("name")); acts.add(() -> confirmRemove(rm));
         }
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Violet " + BuildConfig.VERSION_NAME + (cur != null ? " · " + label(cur) : ""))
+                .setTitle("Violet " + BuildConfig.VERSION_NAME + (cur != null ? " · " + label(cur) : "") + (usingBundle ? " · screens " + uiVersion(String.valueOf(cachedUi())) : ""))
                 .setItems(items.toArray(new String[0]), (d, which) -> acts.get(which).run())
                 .setNegativeButton("Cancel", null)
                 .show();

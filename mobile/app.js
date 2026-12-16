@@ -71,7 +71,9 @@
     if (b) { b.hidden = false; b.addEventListener('click', () => native({ changeAddress: true })); }
   }
   // Shared with screen.js (the "Your PC" view)
-  window.VioletApp = { api, show: (w) => show(w), native };
+  // Reload: inside the apps, ask them (they show the newest phone screens, not this computer's copy)
+  const reload = () => { if (nativeBridge) native({ reload: true }); else location.reload(); };
+  window.VioletApp = { api, show: (w) => show(w), native, reload };
 
   function setConn(ok, text) {
     $('conn-dot').classList.toggle('off', !ok);

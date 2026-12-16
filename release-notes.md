@@ -1,5 +1,2 @@
-- Phones on your own Tailscale account now connect with no pairing code (Settings → Phone & calls, on by default)
-- New "Your computers" screen in the iPhone app 1.5.0: name, OS, Violet version and online/offline for every computer
-- The iPhone app finds your other Violet computers by itself ("Found on your network": tap to add)
-- If a computer is off, the iPhone app still opens: pick another one, and it reconnects by itself when that computer is back
-- Rename computers to anything you like (swipe left on one)
+- Phone screens now update without the computer: the iPhone app (1.6.0) and Android app (1.1.0) download the newest phone screens from GitHub and use them with any computer, even one on an older Violet
+- Each release now includes violet-phone.html for the apps

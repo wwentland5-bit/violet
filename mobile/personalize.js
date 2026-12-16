@@ -84,7 +84,7 @@
       $('pcu-text').textContent = 'Installing. Violet restarts on your PC; this app reconnects in about 30 seconds.';
       btn.hidden = true;
       try { await app.api('/api/pc-update/install', { method: 'POST' }); } catch { /* the PC is restarting */ }
-      setTimeout(() => location.reload(), 35000);
+      setTimeout(() => app.reload(), 35000);
       return;
     }
     $('pcu-text').textContent = 'Checking…';

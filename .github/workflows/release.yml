@@ -97,6 +97,14 @@ jobs:
       - name: Install packages
         run: npm install --no-fund --no-audit
 
+      - name: Phone screens for the iPhone and Android apps
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node .github/bundle-phone.js "$VERSION" violet-phone.html
+          gh release upload "v$VERSION" violet-phone.html --clobber
+
       - name: Build installer and publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

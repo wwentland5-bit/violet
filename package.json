@@ -1,6 +1,6 @@
 {
   "name": "violet",
-  "version": "4.18.0",
+  "version": "4.19.0",
   "description": "Violet - a personal Jarvis-style AI assistant powered by Claude Code",
   "main": "main.js",
   "author": "Wyatt Wentland",
