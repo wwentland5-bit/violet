@@ -205,6 +205,24 @@ class PhoneServer {
       } catch (err) { return this.json(res, 500, { error: err.message }); }
     }
 
+    // ----- Control center: settings, volume/media, clipboard, links, power -----
+    if (p.startsWith('/api/control')) {
+      if (!this.control) return this.json(res, 404, { error: 'Update Violet on the computer to use this.' });
+      try {
+        if (p === '/api/control' && req.method === 'GET') return this.json(res, 200, this.control.state());
+        if (p === '/api/control' && req.method === 'POST') return this.json(res, 200, this.control.set(await this.readJson(req, 4 * 1024)));
+        if (p === '/api/control/system' && req.method === 'POST') {
+          const { action } = await this.readJson(req, 1024);
+          await this.control.system(String(action || ''));
+          return this.json(res, 200, { ok: true });
+        }
+        if (p === '/api/control/clipboard' && req.method === 'GET') return this.json(res, 200, this.control.getClipboard());
+        if (p === '/api/control/clipboard' && req.method === 'POST') return this.json(res, 200, this.control.setClipboard((await this.readJson(req, 64 * 1024)).text));
+        if (p === '/api/control/open' && req.method === 'POST') return this.json(res, 200, await this.control.open((await this.readJson(req, 4 * 1024)).url));
+        return this.json(res, 404, { error: 'Not found.' });
+      } catch (err) { return this.json(res, err.status || 500, { error: err.message }); }
+    }
+
     // ----- Update Violet on the PC from the phone -----
     if (p === '/api/pc-update' && req.method === 'GET') {
       if (!this.pcUpdate) return this.json(res, 404, { error: 'Not available.' });

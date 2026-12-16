@@ -123,6 +123,26 @@
     setTimeout(() => d.remove(), 500);
   }
 
+  // ---------- Trackpad mode: one finger moves a pointer, tap clicks ----------
+  const pad = { x: 0.5, y: 0.5, lastSent: 0, timer: null };
+  const cursorEl = $('scr-cursor');
+  function drawCursor() {
+    cursorEl.hidden = mode !== 'pad';
+    if (mode !== 'pad') return;
+    // position relative to the scrolled picture
+    cursorEl.style.left = `${img.offsetLeft + pad.x * img.clientWidth}px`;
+    cursorEl.style.top = `${img.offsetTop + pad.y * img.clientHeight}px`;
+  }
+  function padMove() {
+    drawCursor();
+    // send at most ~15 moves a second, always ending on the latest spot
+    const now = Date.now();
+    clearTimeout(pad.timer);
+    if (now - pad.lastSent > 66) { pad.lastSent = now; act({ type: 'move', x: pad.x, y: pad.y }); }
+    else pad.timer = setTimeout(() => { pad.lastSent = Date.now(); act({ type: 'move', x: pad.x, y: pad.y }); }, 70);
+  }
+  window.addEventListener('resize', drawCursor);
+
   // ---------- Gestures ----------
   let g = null; // current gesture
   img.addEventListener('touchstart', (e) => {
@@ -133,10 +153,11 @@
         if (!g || g.moved) return;
         g.held = true;
         haptic('medium');
+        if (mode === 'pad') { act({ type: 'click', x: pad.x, y: pad.y, button: 'right' }); return; }
         ripple(g.last, 'right');
         act({ type: 'click', x: g.start.x, y: g.start.y, button: 'right' });
       }, 550);
-      if (mode === 'drag' || zoom === 1) e.preventDefault();
+      if (mode === 'drag' || mode === 'pad' || zoom === 1) e.preventDefault();
     } else if (e.touches.length === 2) {
       if (g && g.holdTimer) clearTimeout(g.holdTimer);
       const [a, b] = e.touches;
@@ -147,6 +168,19 @@
 
   img.addEventListener('touchmove', (e) => {
     if (!g) return;
+    if (mode === 'pad' && g.kind === 'one' && e.touches.length === 1) {
+      // Trackpad: move the pointer by how far the finger moved (a bit faster than 1:1)
+      e.preventDefault();
+      const t = e.touches[0];
+      const dx = t.clientX - g.last.clientX, dy = t.clientY - g.last.clientY;
+      g.last = t;
+      if (Math.hypot(t.clientX - g.sx, t.clientY - g.sy) > 8) { g.moved = true; clearTimeout(g.holdTimer); }
+      const w = img.clientWidth || 1, h = img.clientHeight || 1;
+      pad.x = Math.min(1, Math.max(0, pad.x + (dx * 1.6) / w));
+      pad.y = Math.min(1, Math.max(0, pad.y + (dy * 1.6) / h));
+      padMove();
+      return;
+    }
     if (g.kind === 'one' && e.touches.length === 1) {
       const t = e.touches[0];
       g.last = t;
@@ -161,7 +195,7 @@
       while (Math.abs(g.acc) >= 36) {
         const dir = g.acc > 0 ? 1 : -1;
         g.acc -= dir * 36;
-        act({ type: 'scroll', x: g.mid.x, y: g.mid.y, amount: dir });
+        act({ type: 'scroll', x: mode === 'pad' ? pad.x : g.mid.x, y: mode === 'pad' ? pad.y : g.mid.y, amount: dir });
       }
     }
   }, { passive: false });
@@ -173,9 +207,9 @@
       const t = e.changedTouches[0];
       if (g.held) { /* right-click already sent */ }
       else if (!g.moved && Date.now() - g.t0 < 550) {
-        ripple(t);
         haptic('light');
-        act({ type: 'click', x: g.start.x, y: g.start.y });
+        if (mode === 'pad') { act({ type: 'click', x: pad.x, y: pad.y }); cursorEl.classList.add('tap'); setTimeout(() => cursorEl.classList.remove('tap'), 180); }
+        else { ripple(t); act({ type: 'click', x: g.start.x, y: g.start.y }); }
       } else if (g.moved && mode === 'drag') {
         const end = pos(t);
         act({ type: 'drag', x: g.start.x, y: g.start.y, toX: Math.min(1, Math.max(0, end.x)), toY: Math.min(1, Math.max(0, end.y)) });
@@ -193,7 +227,8 @@
   document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => {
     mode = b.dataset.mode;
     document.querySelectorAll('.seg button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
-    flash(mode === 'drag' ? 'Drag mode: one finger drags' : 'Tap mode: tap to click');
+    flash(mode === 'drag' ? 'Drag mode: one finger drags' : mode === 'pad' ? 'Trackpad: slide to move, tap to click, hold to right-click' : 'Tap mode: tap to click');
+    drawCursor();
   }));
 
   $('scr-zoom').addEventListener('click', () => {

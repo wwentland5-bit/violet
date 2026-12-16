@@ -1,0 +1,118 @@
+// ============================================================
+// Violet phone app — Control center (the "Control" tab of the sheet)
+// Talks to /api/control on the computer (control.js there).
+// ============================================================
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const app = window.VioletApp;
+  let state = null;
+
+  const status = (t, bad) => { $('cc-status').textContent = t || ''; $('cc-status').classList.toggle('bad', !!bad); };
+  const friendly = (err) => (err && err.message === 'Failed to fetch' ? 'Can\'t reach the computer.' : (err && err.message) || 'That didn\'t work.');
+
+  async function call(path, body) {
+    const res = await app.api(path, body === undefined ? undefined : { method: 'POST', json: body });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || 'That didn\'t work.');
+    return j;
+  }
+
+  // ---------- Tabs ----------
+  document.querySelectorAll('.sheet-tabs button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('.sheet-tabs button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', String(x === b)); });
+    $('cc-panel').hidden = b.dataset.tab !== 'cc';
+    $('pz-panel').hidden = b.dataset.tab !== 'pz';
+  }));
+
+  // ---------- Show the computer's state ----------
+  function render() {
+    if (!state) return;
+    $('cc-pc-name').textContent = state.pc.name;
+    $('cc-pc-sub').textContent = `${state.pc.os} · Violet ${state.pc.version}${state.serverMode ? ' · server mode' : ''}`;
+    $('cc-media').hidden = !state.can.media;
+    $('cc-cancel-shutdown').hidden = !state.can.cancelShutdown;
+    $('cc-server').hidden = !state.serverMode;
+    document.querySelectorAll('.cc-seg').forEach((seg) => {
+      const key = seg.dataset.key;
+      const order = ['off', 'view', 'control'];
+      seg.querySelectorAll('button').forEach((b) => {
+        b.classList.toggle('on', state[key] === b.dataset.v);
+        // Screen access can only go down from the phone
+        b.disabled = key === 'phoneScreen' && order.indexOf(b.dataset.v) > order.indexOf(state.phoneScreen);
+      });
+    });
+    const sel = $('cc-theme');
+    sel.innerHTML = '';
+    for (const t of state.themes) {
+      const o = document.createElement('option');
+      o.value = t.id; o.textContent = t.name; o.selected = t.id === state.theme;
+      sel.appendChild(o);
+    }
+  }
+
+  async function load() {
+    try { state = await call('/api/control'); render(); status(''); }
+    catch (err) { $('cc-pc-sub').textContent = friendly(err); }
+  }
+  // Reload whenever the sheet opens
+  $('btn-personalize').addEventListener('click', () => setTimeout(load, 50));
+
+  // ---------- Settings ----------
+  document.querySelectorAll('.cc-seg').forEach((seg) => seg.addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-v]');
+    if (!b || b.disabled) return;
+    try {
+      state = await call('/api/control', { [seg.dataset.key]: b.dataset.v });
+      render();
+      app.native({ haptic: 'light' });
+      if (seg.dataset.key === 'brain') status(b.dataset.v === 'local' ? `Using the local model${state.localModel ? ` (${state.localModel})` : ''}.` : 'Using Claude.');
+    } catch (err) { status(friendly(err), true); }
+  }));
+  $('cc-theme').addEventListener('change', async (e) => {
+    try { state = await call('/api/control', { theme: e.target.value }); render(); status('Theme changed on the computer.'); }
+    catch (err) { status(friendly(err), true); }
+  });
+  $('cc-server-off').addEventListener('click', async () => {
+    if (!confirm('Turn server mode off? Violet stops starting with the computer and the computer may go to sleep.')) return;
+    try { state = await call('/api/control', { serverMode: false }); render(); status('Server mode is off.'); }
+    catch (err) { status(friendly(err), true); }
+  });
+
+  // ---------- Sound, media, power ----------
+  document.querySelectorAll('[data-sys]').forEach((b) => b.addEventListener('click', async () => {
+    const ask = b.dataset.confirm;
+    if (ask && !confirm(ask)) return;
+    app.native({ haptic: ask ? 'heavy' : 'light' });
+    try {
+      await call('/api/control/system', { action: b.dataset.sys });
+      const done = { lock: 'Locked.', sleep: 'Going to sleep.', restart: 'Restarting in 15 seconds.', shutdown: 'Shutting down in 15 seconds.', cancelShutdown: 'Cancelled.' };
+      status(done[b.dataset.sys] || '');
+    } catch (err) { status(friendly(err), true); }
+  }));
+
+  // ---------- Clipboard ----------
+  $('cc-clip-get').addEventListener('click', async () => {
+    try {
+      const { text } = await call('/api/control/clipboard');
+      $('cc-clip').value = text || '';
+      // Also copy it onto the phone when allowed
+      try { await navigator.clipboard.writeText(text || ''); status(text ? 'Copied the computer\'s clipboard to this phone.' : 'The computer\'s clipboard is empty.'); }
+      catch { status(text ? 'Here\'s the computer\'s clipboard.' : 'The computer\'s clipboard is empty.'); }
+    } catch (err) { status(friendly(err), true); }
+  });
+  $('cc-clip-send').addEventListener('click', async () => {
+    const text = $('cc-clip').value;
+    if (!text) { status('Type or paste something first.', true); return; }
+    try { await call('/api/control/clipboard', { text }); status('Sent. Paste it on the computer with Ctrl+V (⌘V on Mac).'); app.native({ haptic: 'success' }); }
+    catch (err) { status(friendly(err), true); }
+  });
+
+  // ---------- Open a link ----------
+  $('cc-open').addEventListener('click', async () => {
+    let url = $('cc-url').value.trim();
+    if (!url) { status('Type a link first.', true); return; }
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    try { await call('/api/control/open', { url }); status('Opened on the computer.'); $('cc-url').value = ''; }
+    catch (err) { status(friendly(err), true); }
+  });
+})();

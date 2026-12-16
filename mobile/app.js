@@ -47,7 +47,8 @@
     const gear = document.getElementById('btn-app-settings');
     const v = (window.VioletNative && window.VioletNative.version) || '0';
     const [maj, min] = v.split('.').map(Number);
-    if (gear && (maj > 1 || (maj === 1 && min >= 3))) { gear.hidden = false; gear.addEventListener('click', () => native({ openSettings: true })); }
+    const android = window.VioletNative && window.VioletNative.platform === 'android';
+    if (gear && (android || maj > 1 || (maj === 1 && min >= 3))) { gear.hidden = false; gear.addEventListener('click', () => native({ openSettings: true })); }
     const b = document.getElementById('pair-change');
     if (b) { b.hidden = false; b.addEventListener('click', () => native({ changeAddress: true })); }
   }

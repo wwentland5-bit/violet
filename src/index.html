@@ -512,6 +512,18 @@
         <div class="pair-code" id="phone-pair-code" hidden></div>
         <div class="phone-devices" id="phone-devices"></div>
 
+        <h3>Server PC mode</h3>
+        <label class="toggle"><input type="checkbox" id="set-server-mode"><span>Use this computer as a server (no screen, mouse or keyboard needed)</span></label>
+        <p class="hint">Violet starts with the computer, stays hidden, keeps the computer awake, turns on phone control, and installs updates by itself. You see and use everything from your phone.</p>
+        <details class="setup-steps">
+          <summary>For a computer with nothing plugged in</summary>
+          <ol>
+            <li><b>Sign in automatically</b> so Violet starts after a restart. Windows: run <code class="copy">netplwiz</code> and untick "Users must enter a user name and password" (or Settings → Accounts → Sign-in options). Mac: Users &amp; Groups → Automatic login. Linux: Settings → Users → Automatic Login.</li>
+            <li><b>No monitor?</b> Plug in an HDMI "dummy plug" (a few dollars) so the computer keeps drawing a desktop your phone can see.</li>
+            <li><b>Linux:</b> install <code class="copy">sudo apt install xdotool</code> and use an X11 session, so your phone can click and type.</li>
+          </ol>
+        </details>
+
         <h3>See your PC from your phone</h3>
         <label class="field"><span>Phone can see this PC</span>
           <select id="set-phone-screen">

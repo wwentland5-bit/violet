@@ -1,0 +1,127 @@
+# Builds Violet for Android (.apk) and publishes it as a pre-release "android-v<version>".
+# Run it: GitHub → Actions → "Build Android app" → Run workflow.
+# Pushes that touch android/ only check that it still builds.
+#
+# Signing: Android only installs an update over the old app when both are signed
+# with the SAME key. The key is made once and kept in this repo's private build
+# cache. For extra safety you can add a repository secret ANDROID_KEY_PASSWORD
+# (any long password): the key is then also saved, encrypted, in android/ so it
+# can never be lost, and it's the same key, so nothing needs reinstalling.
+name: Build Android app
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "App version (like 1.0.0)"
+        required: true
+        default: "1.0.0"
+      notes:
+        description: "What's new"
+        required: false
+        default: "Fixes and improvements."
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      KEY_DIR: ${{ github.workspace }}/../violet-key
+      SECRET_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Version
+        run: |
+          V="${{ github.event.inputs.version }}"
+          [ -z "$V" ] && V="0.0.${{ github.run_number }}"
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+
+      # ---- The signing key: the same one every build ----
+      - name: Get the signing key from the cache
+        id: keycache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.KEY_DIR }}
+          key: android-signing-key-v1
+
+      - name: Use or make the signing key
+        run: |
+          mkdir -p "$KEY_DIR"
+          KS="$KEY_DIR/violet.p12"
+          if [ ! -f "$KS" ] && [ -n "$SECRET_PASS" ] && [ -f android/signing/violet.p12.enc ]; then
+            echo "Restoring the key from android/signing (encrypted)"
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in android/signing/violet.p12.enc -out "$KS" -pass env:SECRET_PASS
+          fi
+          if [ ! -f "$KS" ]; then
+            echo "Making the signing key (first build)"
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias violet -keyalg RSA -keysize 3072 -validity 36500 \
+              -storepass violet-build-key -keypass violet-build-key -dname "CN=Violet, O=Wyatt Wentland"
+          fi
+          keytool -list -keystore "$KS" -storepass violet-build-key | grep -i fingerprint || true
+          echo "VIOLET_KEYSTORE=$KS" >> "$GITHUB_ENV"
+          echo "VIOLET_KEY_PASS=violet-build-key" >> "$GITHUB_ENV"
+
+      - name: Save the signing key in the cache
+        if: steps.keycache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.KEY_DIR }}
+          key: android-signing-key-v1
+
+      - name: Build the APK
+        run: |
+          gradle -p android assembleRelease --no-daemon -PvioletVersion="$VERSION" -PvioletCode="${{ github.run_number }}"
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          cp "$APK" "Violet-android-$VERSION.apk"
+          ls -la *.apk
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "Violet-android-$VERSION.apk" | head -5 || true
+
+      - name: Keep the APK as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Violet-android-${{ env.VERSION }}
+          path: "*.apk"
+
+      - name: Publish on the Releases page
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="android-v$VERSION"
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" "Violet-android-$VERSION.apk" --prerelease --latest=false \
+            --title "Violet for Android $VERSION" \
+            --notes "${{ github.event.inputs.notes }}
+
+          Install: open this .apk on your Android phone and allow installing from your browser. Updates install over the old app and keep your computers. Needs Tailscale on the phone and Violet running on your computer."
+
+      # Optional backup of the key (only when ANDROID_KEY_PASSWORD is set)
+      - name: Back up the key (encrypted) in the repo
+        if: github.event_name == 'workflow_dispatch' && env.SECRET_PASS != ''
+        run: |
+          if [ -f android/signing/violet.p12.enc ]; then echo "Backup already there."; exit 0; fi
+          mkdir -p android/signing
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$VIOLET_KEYSTORE" -out android/signing/violet.p12.enc -pass env:SECRET_PASS
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git pull --rebase --autostash origin main
+          git add android/signing/violet.p12.enc
+          git commit -m "Android signing key backup (encrypted) [skip ci]"
+          git push origin HEAD:main

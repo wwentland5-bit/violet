@@ -1,0 +1,41 @@
+// Violet for Android: a native shell around the phone app your computer serves.
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.wentland.violet'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.wentland.violet'
+        minSdk 26
+        targetSdk 34
+        // CI passes the version: gradle -PvioletVersion=1.0.0 -PvioletCode=5
+        versionName project.findProperty('violetVersion') ?: '1.0.0'
+        versionCode Integer.parseInt((project.findProperty('violetCode') ?: '1').toString())
+    }
+
+    signingConfigs {
+        release {
+            // The same key every build, so updates install over the old app
+            storeFile file(System.getenv('VIOLET_KEYSTORE') ?: 'missing.keystore')
+            storePassword System.getenv('VIOLET_KEY_PASS') ?: ''
+            keyAlias 'violet'
+            keyPassword System.getenv('VIOLET_KEY_PASS') ?: ''
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures { buildConfig true }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+}

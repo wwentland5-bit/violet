@@ -7,8 +7,7 @@
 // ============================================================
 const {
   app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain,
-  screen, nativeImage, dialog, shell, session, clipboard, Notification
-} = require('electron');
+  screen, nativeImage, dialog, shell, session, clipboard, Notification, powerSaveBlocker } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -33,6 +32,7 @@ const { PhoneServer } = require('./remote');
 const { CallManager } = require('./calls');
 const { SipCaller } = require('./sipcall');
 const { ScreenShare } = require('./screenshare');
+const { ControlCenter } = require('./control');
 const { execFile } = require('child_process');
 // Mac apps started from the Dock get a tiny PATH; add the usual places for
 // Claude Code, Node (npm installs), Homebrew and Tailscale.
@@ -186,7 +186,8 @@ const DEFAULT_SETTINGS = {
   autoInstallUpdates: true,// install by itself while Violet is hidden and idle
   lastRunVersion: '',
   pendingUpdateNotes: null,
-  restartHidden: false
+  restartHidden: false,
+  serverMode: false               // "Server PC": runs hidden at startup, never sleeps, phone controls everything
 };
 
 // Base personality that every preset builds on.
@@ -225,6 +226,7 @@ let phone = null;   // PhoneServer
 let calls = null;   // CallManager
 let sip = null;     // SipCaller (Violet calls you for free)
 let screenShare = null; // phone sees / controls this PC
+let setSettingsFn = null; // applies a settings change (PC screen or phone)
 let updater = null;
 let whatsNew = null;   // {version, notes} shown once after an update
 let embedsReady = false;
@@ -669,6 +671,7 @@ function buildTrayMenu() {
   return Menu.buildFromTemplate([
     ...(controlling ? [{ label: 'Stop control (Esc)', click: () => agent.stop() }, { type: 'separator' }] : []),
     ...(browserAgent && browserAgent.running ? [{ label: 'Stop browsing', click: () => browserAgent.stop() }, { type: 'separator' }] : []),
+    { label: settings.serverMode ? 'Server mode: on (click to turn off)' : 'Turn on server mode', click: () => { settings.serverMode = !settings.serverMode; saveSettings(); applyServerMode(); send('settings:changed', settings); } },
     ...(screenShare && screenShare.active ? [{ label: 'Disconnect phone (Ctrl+Alt+End)', click: kickPhoneScreen }, { type: 'separator' }] : []),
     ...(updater && updater.status().state === 'ready'
       ? [{ label: `Restart & update to ${updater.status().version}`, click: () => updater.install(false) }, { type: 'separator' }] : []),
@@ -966,7 +969,7 @@ function runTailscale(args) {
  * Everything the phone needs to connect: this PC's Tailscale name, whether the
  * phone app is being served on it (turns Serve on if not), and a fresh pairing code.
  */
-async function phoneConnectInfo() {
+async function phoneConnectInfo(withPairing = true) {
   const out = { host: '', serving: false, error: '', pairing: null };
   try {
     const st = JSON.parse(await runTailscale(['status', '--json']));
@@ -983,7 +986,9 @@ async function phoneConnectInfo() {
         await runTailscale(['serve', '--bg', String(port)]);
         out.serving = true;
       } catch (err) {
-        out.error = /not enabled|visit/i.test(err.message)
+        out.error = /access denied|permission|operator/i.test(err.message) && process.platform === 'linux'
+          ? 'On Linux, let Violet use Tailscale once: run  sudo tailscale set --operator=$USER  in a terminal, then try again.'
+          : /not enabled|visit/i.test(err.message)
           ? 'Tailscale Serve needs a one-time OK. Run this in PowerShell and open the link it prints: tailscale serve --bg ' + port
           : `Couldn't start Tailscale Serve: ${err.message}`;
       }
@@ -991,8 +996,47 @@ async function phoneConnectInfo() {
   } catch (err) {
     out.error = err.message;
   }
-  if (phone && settings.phoneEnabled) out.pairing = phone.newPairingCode().pairing;
+  if (withPairing && phone && settings.phoneEnabled) out.pairing = phone.newPairingCode().pairing;
   return out;
+}
+
+// ---------- Server PC mode ----------
+// For a computer with no screen, mouse or keyboard: you use it all from your phone.
+let serverBlocker = null;
+function linuxAutostart(on) {
+  const fs = require('fs');
+  const dir = path.join(require('os').homedir(), '.config', 'autostart');
+  const file = path.join(dir, 'violet.desktop');
+  try {
+    if (!on) { fs.rmSync(file, { force: true }); return; }
+    fs.mkdirSync(dir, { recursive: true });
+    const exe = process.env.APPIMAGE || process.execPath;   // the AppImage file itself when run from one
+    fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=Violet\nExec="${exe}" --hidden\nX-GNOME-Autostart-enabled=true\n`);
+  } catch (err) { console.warn('autostart', err.message); }
+}
+function setStartAtLogin(on) {
+  if (!app.isPackaged) return;
+  if (process.platform === 'linux') linuxAutostart(on);
+  else app.setLoginItemSettings({ openAtLogin: !!on, openAsHidden: true, args: ['--hidden'] });
+}
+async function applyServerMode() {
+  const on = !!settings.serverMode;
+  if (on) {
+    // Keep the computer awake (the screen may turn off; Violet keeps running)
+    if (serverBlocker === null || !powerSaveBlocker.isStarted(serverBlocker)) serverBlocker = powerSaveBlocker.start('prevent-app-suspension');
+    setStartAtLogin(true);
+    let changed = false;
+    if (!settings.phoneEnabled) { settings.phoneEnabled = true; changed = true; }
+    if (settings.phoneScreen !== 'control') { settings.phoneScreen = 'control'; changed = true; }
+    if (changed) { saveSettings(); startRemoteServers(); send('settings:changed', settings); }
+    // Make sure the phone can reach it through Tailscale (no pairing code needed here)
+    phoneConnectInfo(false).then((info) => { if (info.error) console.warn('server mode tailscale:', info.error); }).catch(() => {});
+  } else {
+    if (serverBlocker !== null && powerSaveBlocker.isStarted(serverBlocker)) powerSaveBlocker.stop(serverBlocker);
+    serverBlocker = null;
+    setStartAtLogin(!!settings.startWithWindows);
+  }
+  if (tray) { tray.setToolTip(on ? 'Violet (server mode)' : 'Violet'); tray.setContextMenu(buildTrayMenu()); }
 }
 
 // ---------- Phone sees / controls this PC ----------
@@ -1392,7 +1436,8 @@ function setupIpc() {
 
   ipcMain.handle('settings:get', () => settings);
 
-  ipcMain.handle('settings:set', (_e, patch) => {
+  // Same code path for the PC's settings screen and the phone's control center
+  setSettingsFn = (patch) => {
     if (!patch || typeof patch !== 'object') return { ok: false };
     const result = { ok: true };
 
@@ -1429,9 +1474,8 @@ function setupIpc() {
     if ('alwaysOnTop' in patch) win.setAlwaysOnTop(!!settings.alwaysOnTop);
     if ('theme' in patch) broadcastTheme();
     if (['updateRepo', 'autoUpdate', 'autoInstallUpdates'].some(k => k in patch) && updater) updater.configure();
-    if ('startWithWindows' in patch && app.isPackaged) {
-      app.setLoginItemSettings({ openAtLogin: !!settings.startWithWindows, args: ['--hidden'] });
-    }
+    if ('startWithWindows' in patch && app.isPackaged && !settings.serverMode) setStartAtLogin(!!settings.startWithWindows);
+    if ('serverMode' in patch) applyServerMode();
     if (['phoneEnabled', 'phonePort', 'callsEnabled', 'callsPort'].some(k => k in patch)) startRemoteServers();
     const widgetKeys = ['widgets', 'widgetsOnTop', 'widgetsLocked', 'clock24h'];
     if (widgetKeys.some(k => k in patch)) widgets.sync();
@@ -1450,7 +1494,8 @@ function setupIpc() {
     if (tray) tray.setContextMenu(buildTrayMenu());
     result.settings = settings;
     return result;
-  });
+  };
+  ipcMain.handle('settings:set', (_e, patch) => setSettingsFn(patch));
 
   ipcMain.handle('themes:list', () => listThemes());
 
@@ -1584,8 +1629,15 @@ if (!app.requestSingleInstanceLock()) {
       onActive: phoneScreenActive,
       onIdle: phoneScreenIdle
     });
+    const control = new ControlCenter({
+      getSettings: () => settings,
+      applySettings: (patch) => { setSettingsFn(patch); send('settings:changed', settings); },
+      listThemes, input, clipboard, shell,
+      version: () => app.getVersion()
+    });
     phone = new PhoneServer({
       screenShare,
+      control,
       personal: { get: personalPromptInfo, make: makePersonalPrompt, save: savePersonalPrompt },
       themeName: () => settings.theme,
       // Phone → "Update Violet on my PC"
@@ -1677,7 +1729,7 @@ if (!app.requestSingleInstanceLock()) {
         new Notification({ title: 'Violet updated', body: `Now on version ${version}. Open Violet to see what's new.`, icon: path.join(__dirname, 'assets', 'icon.png') }).show();
       }
     }
-    const startHidden = process.argv.includes('--hidden') || settings.restartHidden;
+    const startHidden = process.argv.includes('--hidden') || settings.restartHidden || settings.serverMode;
     settings.lastRunVersion = version;
     settings.pendingUpdateNotes = null;
     settings.restartHidden = false;
@@ -1699,6 +1751,12 @@ if (!app.requestSingleInstanceLock()) {
       // Started with Windows, or quietly restarted after an update? Stay in the tray.
       if (!startHidden) showWindow();
     });
+    // Nobody may be sitting at this computer (server mode): bring the window back if it crashes
+    win.webContents.on('render-process-gone', (_e, d) => {
+      console.warn('window crashed:', d && d.reason);
+      if (d && d.reason !== 'clean-exit') setTimeout(() => { if (win && !win.isDestroyed()) win.reload(); }, 1500);
+    });
+    if (settings.serverMode) setTimeout(applyServerMode, 2500);
   });
 
   // Keep running in the tray when the window is closed.

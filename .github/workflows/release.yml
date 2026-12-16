@@ -201,3 +201,57 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "v$VERSION" "Violet-mac-arm64-$VERSION.dmg" --clobber
+
+  # ------------------------------------------------------------
+  # Linux (x86-64 AppImage). Updates itself like the Windows app.
+  # ------------------------------------------------------------
+  build-linux:
+    needs: build-windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Version + update source
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          VERSION="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          node -e "
+            const fs = require('fs');
+            const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const [owner, repo] = process.env.GITHUB_REPOSITORY.split('/');
+            p.version = process.argv[1];
+            p.build.publish = [{ provider: 'github', owner, repo }];
+            fs.writeFileSync('package.json', JSON.stringify(p, null, 2));
+            fs.writeFileSync('update-source.json', JSON.stringify({ owner, repo }));
+          " "$VERSION"
+
+      - name: Build speech recognition (whisper.cpp)
+        run: |
+          git clone --depth 1 https://github.com/ggml-org/whisper.cpp /tmp/whisper.cpp
+          # GGML_NATIVE=OFF: runs on any x86-64 CPU, not just this build machine's
+          cmake -S /tmp/whisper.cpp -B /tmp/whisper.cpp/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+            -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF
+          cmake --build /tmp/whisper.cpp/build --config Release -j 4 --target whisper-cli
+          mkdir -p linux/bin && cp /tmp/whisper.cpp/build/bin/whisper-cli linux/bin/whisper-cli
+          ldd linux/bin/whisper-cli
+          linux/bin/whisper-cli --help | head -3 || true
+
+      - name: Install packages
+        run: npm install --no-fund --no-audit
+
+      - name: Build the AppImage
+        run: npx electron-builder --linux AppImage --x64 --publish never
+
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -la dist
+          gh release upload "v$VERSION" dist/*.AppImage dist/latest-linux.yml --clobber

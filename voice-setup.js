@@ -27,6 +27,7 @@ const URLS = {
     .map(v => `https://github.com/ggml-org/whisper.cpp/releases/download/${v}/whisper-bin-x64.zip`),
   whisperModel: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin',
   piperZip: 'https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip',
+  piperLinux: 'https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_linux_x86_64.tar.gz',
   // Voices are pinned to the v1.0.0 tag. Newer voice files on "main" were retrained
   // for Piper 1.5+ (combined sounds like "aɪ") and mispronounce words in the Piper
   // program Violet uses ("Righte" instead of "right").
@@ -149,8 +150,8 @@ async function installVoiceFeatures(voice, onProgress = () => {}) {
     detail: total ? `${(got / 1048576).toFixed(0)} / ${(total / 1048576).toFixed(0)} MB` : ''
   });
 
-  if (!st.whisper && process.platform === 'darwin') {
-    throw new Error('Speech recognition is missing from this Mac build. Download the newest Violet for Mac.');
+  if (!st.whisper && process.platform !== 'win32') {
+    throw new Error('Speech recognition is missing from this build. Download the newest Violet.');
   }
   if (!st.whisper) {
     const zip = path.join(tmp, 'whisper-bin-x64.zip');
@@ -170,8 +171,18 @@ async function installVoiceFeatures(voice, onProgress = () => {}) {
     await download(URLS.whisperModel, path.join(whisperDir, 'ggml-base.en-q5_1.bin'), step('Downloading English speech model'));
     done.push('speech model');
   }
-  // Mac uses its built-in voice; Piper's download is Windows-only
-  if (!voice.piperExe() && process.platform !== 'darwin') {
+  // Linux: Piper's Linux build (a .tar.gz, unpacked with the system's tar)
+  if (!voice.piperExe() && process.platform === 'linux') {
+    const tgz = path.join(tmp, 'piper_linux_x86_64.tar.gz');
+    await download(URLS.piperLinux, tgz, step('Downloading Piper voices'));
+    onProgress({ step: 'Unpacking Piper', percent: 100 });
+    fs.mkdirSync(piperDir, { recursive: true });
+    await new Promise((resolve, reject) => require('child_process').execFile('tar', ['-xzf', tgz, '-C', piperDir], (e) => (e ? reject(e) : resolve())));
+    fs.rmSync(tgz, { force: true });
+    done.push('Piper');
+  }
+  // Mac uses its built-in voice; this Piper download is the Windows one
+  if (!voice.piperExe() && process.platform === 'win32') {
     const zip = path.join(tmp, 'piper_windows_amd64.zip');
     await download(URLS.piperZip, zip, step('Downloading Piper voices'));
     onProgress({ step: 'Unpacking Piper', percent: 100 });

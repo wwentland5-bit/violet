@@ -62,6 +62,23 @@
         "NSAppleEventsUsageDescription": "Violet can open apps for you when you ask.",
         "NSCameraUsageDescription": "Violet can use your camera only if you ask it to."
       }
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "assets/icon.png",
+      "category": "Utility",
+      "synopsis": "Violet, your personal AI assistant",
+      "extraResources": [
+        {
+          "from": "linux/bin",
+          "to": "bin"
+        }
+      ]
+    },
+    "appImage": {
+      "artifactName": "Violet-${version}-linux-x86_64.AppImage"
     }
   },
   "dependencies": {

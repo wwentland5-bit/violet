@@ -206,8 +206,9 @@ class InputDriver {
 
   start() {
     if (this.ready) return this.ready;
+    if (process.platform === 'linux') { this.ready = Promise.resolve(); return this.ready; }  // xdotool, one call per action
     if (process.platform !== 'win32' && process.platform !== 'darwin') {
-      return Promise.reject(new Error('Mouse and keyboard control works on Windows and Mac.'));
+      return Promise.reject(new Error('Mouse and keyboard control works on Windows, Mac and Linux.'));
     }
     this.ready = new Promise((resolve, reject) => {
       let proc;
@@ -263,6 +264,7 @@ class InputDriver {
   }
 
   async send(cmd) {
+    if (process.platform === 'linux') return require('./linux-input').runLinux(cmd);
     await this.start();
     const id = this.nextId++;
     return new Promise((resolve, reject) => {

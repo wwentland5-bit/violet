@@ -10,3 +10,9 @@ ios/*.ipa
 ios/Violet.xcodeproj/
 macos/bin/
 vinput.cs
+linux/bin/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
