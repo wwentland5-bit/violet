@@ -1,3 +1,5 @@
-- New: Violet for Mac (Apple Silicon). Download the .dmg from the release page
-- New: the iPhone app can connect to several computers (Windows and Mac) and switch between them (needs iPhone app 1.4.0)
-- Fixed: clicking on your second monitor from the phone, with a stronger fix that checks where the pointer really lands
+- New: Violet for Linux (AppImage, updates itself). Phone control needs xdotool and an X11 session
+- New: Server PC mode (Settings → Phone & calls). Starts with the computer, stays hidden, never sleeps, phone controls everything. Works on Windows, Mac and Linux
+- New: Control center in the phone app (sliders button): volume and media, brain, voice, computer theme, clipboard both ways, open a link, lock, sleep, restart, shut down
+- New: Trackpad mode in the phone's screen view, for computers with no mouse
+- Violet for Android: get the .apk from the "Violet for Android" release
