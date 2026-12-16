@@ -1,5 +1,5 @@
-- New: Violet for Linux (AppImage, updates itself). Phone control needs xdotool and an X11 session
-- New: Server PC mode (Settings → Phone & calls). Starts with the computer, stays hidden, never sleeps, phone controls everything. Works on Windows, Mac and Linux
-- New: Control center in the phone app (sliders button): volume and media, brain, voice, computer theme, clipboard both ways, open a link, lock, sleep, restart, shut down
-- New: Trackpad mode in the phone's screen view, for computers with no mouse
-- Violet for Android: get the .apk from the "Violet for Android" release
+- Phones on your own Tailscale account now connect with no pairing code (Settings → Phone & calls, on by default)
+- New "Your computers" screen in the iPhone app 1.5.0: name, OS, Violet version and online/offline for every computer
+- The iPhone app finds your other Violet computers by itself ("Found on your network": tap to add)
+- If a computer is off, the iPhone app still opens: pick another one, and it reconnects by itself when that computer is back
+- Rename computers to anything you like (swipe left on one)

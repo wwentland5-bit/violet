@@ -32,6 +32,24 @@
     token = '';
     localStorage.removeItem(TOKEN_KEY);
     show('pair');
+    autoPair();   // your own Tailscale account? reconnect without a code
+  }
+
+  // Same Tailscale account as the computer → it pairs us with no code (Violet 4.18+)
+  let autoTried = false;
+  async function autoPair() {
+    if (autoTried) return false;
+    autoTried = true;
+    try {
+      const res = await fetch('/api/pair-auto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: /Android/.test(navigator.userAgent) ? 'Android' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Phone' }) });
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (!data.token) return false;
+      token = data.token;
+      localStorage.setItem(TOKEN_KEY, token);
+      start();
+      return true;
+    } catch { return false; }
   }
 
   function show(which) {
@@ -67,7 +85,7 @@
     const code = $('pair-code').value.replace(/\D/g, '');
     if (code.length !== 6) { $('pair-error').textContent = 'Enter the 6 digits shown on your PC.'; return; }
     try {
-      const res = await fetch('/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Phone' }) });
+      const res = await fetch('/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name: /Android/.test(navigator.userAgent) ? 'Android' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Phone' }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Couldn\'t connect.');
       token = data.token;
@@ -455,7 +473,7 @@
     try {
       const data = await (await api('/api/hello')).json();
       window.dispatchEvent(new CustomEvent('violet:hello', { detail: data }));  // personalize.js: match the PC theme
-      native({ pcInfo: { name: data.pcName || '', os: data.pcOs || '' } });   // iPhone app: name this computer in its list
+      native({ pcInfo: { name: data.pcName || '', os: data.pcOs || '', version: data.pcVersion || '' } });   // iPhone app: name this computer in its list
       messages.innerHTML = '';
       for (const m of (data.history || []).slice(-20)) addMsg(m.role === 'user' ? 'user' : 'assistant', m.text);
       emptyState();
@@ -475,5 +493,5 @@
     show('pair');
     $('pair-code').value = autoCode;
     $('pair-form').requestSubmit();
-  } else if (token) start(); else show('pair');
+  } else if (token) start(); else { show('pair'); autoPair(); }
 })();

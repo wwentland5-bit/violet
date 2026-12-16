@@ -77,7 +77,7 @@ final class SetupView: UIView, UITextFieldDelegate {
         ])
 
         let title = label("Connect a computer", size: 26, weight: .bold, color: Theme.text)
-        let sub = label("Easiest: on the computer, open Violet → Settings → Phone & calls → Connect iPhone app and scan the QR with your camera. Or type its address (it ends in .ts.net). Windows and Mac both work.",
+        let sub = label("Easiest: on the computer, open Violet → Settings → Phone & calls → Connect iPhone app and scan the QR with your camera. Or type its address (it ends in .ts.net). Windows, Mac and Linux all work. Computers on your Tailscale account connect without a code.",
                         size: 15, weight: .regular, color: Theme.muted)
 
         field.placeholder = "yourpc.tail1234.ts.net"
@@ -171,43 +171,6 @@ final class SetupView: UIView, UITextFieldDelegate {
         status.text = text
         UINotificationFeedbackGenerator().notificationOccurred(.error)
     }
-}
-
-// MARK: - Can't reach the PC
-
-final class OfflineView: UIView {
-    var onRetry: (() -> Void)?
-    var onChange: (() -> Void)?
-    private let detail = label("", size: 15, weight: .regular, color: Theme.muted)
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = Theme.background
-        let title = label("Can't reach your PC", size: 24, weight: .bold, color: Theme.text)
-        let retry = button("Try again", primary: true)
-        let change = button(Store.computers.count > 1 ? "Switch computer" : "Change address", primary: false)
-        retry.addTarget(self, action: #selector(tapRetry), for: .touchUpInside)
-        change.addTarget(self, action: #selector(tapChange), for: .touchUpInside)
-        let stack = UIStackView(arrangedSubviews: [title, detail, retry, change])
-        stack.axis = .vertical
-        stack.spacing = 14
-        stack.setCustomSpacing(26, after: detail)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: readableContentGuide.leadingAnchor, constant: 8),
-            stack.trailingAnchor.constraint(equalTo: readableContentGuide.trailingAnchor, constant: -8),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor)
-        ])
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    func show(address: String, error: Error) {
-        detail.text = "Make sure your PC is on with Violet running, and Tailscale is on for this phone.\n\n\(address)\n\(error.localizedDescription)"
-    }
-
-    @objc private func tapRetry() { onRetry?() }
-    @objc private func tapChange() { onChange?() }
 }
 
 private extension NSLayoutConstraint {

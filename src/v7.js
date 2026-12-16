@@ -18,6 +18,7 @@
     $('set-sip-enabled').checked = !!settings.sipEnabled;
     $('set-phone-screen').value = settings.phoneScreen || 'off';
     $('set-server-mode').checked = !!settings.serverMode;
+    if ($('set-phone-autopair')) $('set-phone-autopair').checked = settings.phoneAutoPair !== false;
     window.violet.callMe.status().then(showCallMe).catch(() => {});
     for (const [id, key] of FIELDS) { const el = $(id); if (el && document.activeElement !== el) el.value = settings[key] || ''; }
     refreshPhoneStatus();
@@ -117,6 +118,10 @@
       setTimeout(refreshPhoneStatus, 400);
     });
     $('btn-phone-newchat').addEventListener('click', async () => { await window.violet.phone.newChat(); toast('Your phone starts a fresh conversation next time.'); });
+    $('set-phone-autopair').addEventListener('change', async (e) => {
+      await saveSettings({ phoneAutoPair: e.target.checked });
+      toast(e.target.checked ? 'Phones on your Tailscale account connect without a code.' : 'Phones need the 6-digit code again.');
+    });
     // ---- Server PC mode ----
     $('set-server-mode').addEventListener('change', async (e) => {
       await saveSettings({ serverMode: e.target.checked });

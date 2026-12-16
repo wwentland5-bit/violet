@@ -2,7 +2,7 @@
 // Three states:
 //   1. Setup: type your PC's Violet address (first launch, or "Change address").
 //   2. Web: Violet's phone app in a full-screen web view.
-//   3. Offline: can't reach the PC → Retry / Change address.
+//   3. Your computers: the list (from ⚙, or when the open computer can't be reached).
 import UIKit
 import WebKit
 import AVFoundation
@@ -10,7 +10,7 @@ import AVFoundation
 final class MainViewController: UIViewController {
     private var webView: WKWebView!
     private let setupView = SetupView()
-    private let offlineView = OfflineView()
+    private let computersView = ComputersView()
     private var loadedURL: URL?
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
@@ -20,7 +20,7 @@ final class MainViewController: UIViewController {
         view.backgroundColor = Theme.background
         buildWebView()
 
-        for v in [setupView, offlineView] as [UIView] {
+        for v in [setupView, computersView] as [UIView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(v)
             NSLayoutConstraint.activate([
@@ -33,10 +33,17 @@ final class MainViewController: UIViewController {
         }
         setupView.onConnect = { [weak self] url in self?.connect(to: url) }
         setupView.onCancel = { [weak self] in self?.reload() }
-        offlineView.onRetry = { [weak self] in self?.reload() }
-        // With more than one computer, "Change" offers the switcher instead
-        offlineView.onChange = { [weak self] in
-            if Store.computers.count > 1 { self?.showAppSettings() } else { self?.showSetup() }
+        computersView.presenter = self
+        computersView.onOpen = { [weak self] c in
+            guard let u = URL(string: c.url) else { return }
+            Store.url = u
+            self?.load(u)
+        }
+        computersView.onAdd = { [weak self] in self?.showSetup(adding: true) }
+        computersView.onClose = { [weak self] in self?.hideComputers() }
+        computersView.onCheckUpdates = { [weak self] in
+            guard let self else { return }
+            Updater.check(from: self, force: true)
         }
 
         // Talking to Violet + hearing replies: play through the speaker, mix politely.
@@ -93,7 +100,7 @@ final class MainViewController: UIViewController {
     private func load(_ url: URL) {
         loadedURL = url
         setupView.isHidden = true
-        offlineView.isHidden = true
+        hideComputers()
         webView.isHidden = false
         webView.load(URLRequest(url: url, cachePolicy: .reloadRevalidatingCacheData, timeoutInterval: 15))
     }
@@ -111,43 +118,22 @@ final class MainViewController: UIViewController {
     /// The ⚙ menu inside the app: your computers, updates, reload.
     private func showAppSettings() {
         let current = Store.current
-        let sheet = UIAlertController(title: "Violet \(Updater.currentVersion)",
-                                      message: "Connected to \(current?.label ?? Store.url?.host ?? "nothing yet")", preferredStyle: .actionSheet)
-        // Switch between computers (Windows, Mac…)
-        for c in Store.computers where c.url != current?.url {
-            sheet.addAction(UIAlertAction(title: "Switch to \(c.label)", style: .default) { [weak self] _ in
-                guard let u = URL(string: c.url) else { return }
-                Store.url = u
-                self?.load(u)
-                UISelectionFeedbackGenerator().selectionChanged()
-            })
-        }
+        var info = "Connected to \(current?.label ?? Store.url?.host ?? "nothing yet")"
+        if let v = current?.version, !v.isEmpty { info += " · Violet \(v)" }
+        let sheet = UIAlertController(title: "Violet app \(Updater.currentVersion)", message: info, preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: "Your computers (\(Store.computers.count))", style: .default) { [weak self] _ in self?.showComputers() })
         sheet.addAction(UIAlertAction(title: "Add a computer", style: .default) { [weak self] _ in self?.showSetup(adding: true) })
         sheet.addAction(UIAlertAction(title: "Check for updates", style: .default) { [weak self] _ in
             guard let self else { return }
             Updater.check(from: self, force: true)
         })
         sheet.addAction(UIAlertAction(title: "Reload", style: .default) { [weak self] _ in self?.reload() })
-        if let current {
-            sheet.addAction(UIAlertAction(title: "Remove \(current.name)", style: .destructive) { [weak self] _ in
-                self?.confirmRemove(current)
-            })
-        }
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         if let pop = sheet.popoverPresentationController {   // iPad
             pop.sourceView = view
             pop.sourceRect = CGRect(x: view.bounds.maxX - 60, y: view.safeAreaInsets.top + 30, width: 1, height: 1)
         }
         present(sheet, animated: true)
-    }
-
-    private func confirmRemove(_ c: Computer) {
-        let a = UIAlertController(title: "Remove \(c.name)?", message: "You can add it again any time by scanning its QR code.", preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        a.addAction(UIAlertAction(title: "Remove", style: .destructive) { [weak self] _ in
-            if let next = Store.remove(c) { self?.load(next) } else { self?.showSetup() }
-        })
-        present(a, animated: true)
     }
 
     /// violet://connect?host=desktop-1gf5zqe.tail2f8439.ts.net&code=123456
@@ -164,7 +150,7 @@ final class MainViewController: UIViewController {
         if let target = c.url {
             loadedURL = base
             setupView.isHidden = true
-            offlineView.isHidden = true
+            hideComputers()
             webView.isHidden = false
             webView.load(URLRequest(url: target, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20))
             UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -175,14 +161,27 @@ final class MainViewController: UIViewController {
         UIApplication.shared.isIdleTimerDisabled = false
         setupView.prefill(adding ? nil : Store.url, canCancel: Store.url != nil)
         setupView.isHidden = false
-        offlineView.isHidden = true
+        hideComputers()
         view.bringSubviewToFront(setupView)
     }
 
+    /// Can't reach the open computer → your computers, waiting for it to come back.
     private func showOffline(_ error: Error) {
-        offlineView.show(address: Store.url?.host ?? "", error: error)
-        offlineView.isHidden = false
-        view.bringSubviewToFront(offlineView)
+        UIApplication.shared.isIdleTimerDisabled = false
+        computersView.isHidden = false
+        view.bringSubviewToFront(computersView)
+        computersView.showOffline(Store.current, error: error)
+    }
+
+    private func showComputers() {
+        computersView.isHidden = false
+        view.bringSubviewToFront(computersView)
+        computersView.showBrowse()
+    }
+
+    private func hideComputers() {
+        computersView.stop()
+        computersView.isHidden = true
     }
 
     @objc private func appBecameActive() {
@@ -192,8 +191,8 @@ final class MainViewController: UIViewController {
         else { Updater.check(from: self) }
         // Address edited in iOS Settings → reload with the new one
         if let url = Store.url, url != loadedURL, setupView.isHidden { load(url) }
-        // Came back after the PC was unreachable → try again automatically
-        else if !offlineView.isHidden { reload() }
+        // Back in the app with the computer list open → check them all again now
+        else if !computersView.isHidden { computersView.refreshAll() }
     }
 
     // MARK: - Messages from the web app
@@ -215,7 +214,7 @@ final class MainViewController: UIViewController {
         if msg["openSettings"] as? Bool == true { showAppSettings() }
         // The PC said who it is: name it in the computer list
         if let info = msg["pcInfo"] as? [String: Any] {
-            Store.updateCurrent(name: info["name"] as? String ?? "", os: info["os"] as? String ?? "")
+            Store.updateCurrent(name: info["name"] as? String ?? "", os: info["os"] as? String ?? "", version: info["version"] as? String ?? "")
         }
     }
 }
@@ -247,9 +246,7 @@ extension MainViewController: WKNavigationDelegate {
         showOffline(error)
     }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        offlineView.isHidden = true
-    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { }
 
     // iOS killed the page in the background (low memory) → bring it back
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { reload() }

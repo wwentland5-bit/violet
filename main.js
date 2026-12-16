@@ -160,6 +160,7 @@ const DEFAULT_SETTINGS = {
   // Phone app (talk to Violet from your iPhone through Tailscale)
   phoneEnabled: false,
   phonePort: 7777,                // local only; Tailscale Serve carries it to your phone
+  phoneAutoPair: true,            // phones on my own Tailscale account pair without a code
   phoneDevices: [],               // paired phones (token hashes only)
   phoneSpeak: true,               // phone reads replies aloud with Piper
   phoneScreen: 'off',             // phone can see this PC: 'off' | 'view' | 'control'
@@ -965,6 +966,44 @@ function runTailscale(args) {
     tryAt(0);
   });
 }
+// Who this computer's Tailscale account is (for automatic pairing), cached 5 min
+let ownerCache = { at: 0, login: '' };
+async function tailnetOwner() {
+  if (Date.now() - ownerCache.at < 300000) return ownerCache.login;
+  const st = JSON.parse(await runTailscale(['status', '--json']));
+  const id = st.Self && st.Self.UserID;
+  const user = id != null && st.User ? st.User[String(id)] : null;
+  ownerCache = { at: Date.now(), login: (user && user.LoginName) || '' };
+  return ownerCache.login;
+}
+
+// Other computers on your Tailscale network that run Violet, cached 1 min
+let peersCache = { at: 0, list: [] };
+function fetchInfo(host) {
+  return new Promise((resolve) => {
+    const req = require('https').get({ host, path: '/api/info', timeout: 3500 }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; if (body.length > 4000) req.destroy(); });
+      res.on('end', () => { try { const j = JSON.parse(body); resolve(j && j.app === 'Violet' ? j : null); } catch { resolve(null); } });
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(null));
+  });
+}
+async function findPeers() {
+  if (Date.now() - peersCache.at < 60000) return peersCache.list;
+  let st;
+  try { st = JSON.parse(await runTailscale(['status', '--json'])); } catch { return []; }
+  const peers = Object.values(st.Peer || {}).filter(p => p.Online && p.DNSName).slice(0, 40);
+  const found = await Promise.all(peers.map(async (p) => {
+    const host = String(p.DNSName).replace(/\.$/, '');
+    const info = await fetchInfo(host);
+    return info ? { url: `https://${host}/`, name: info.name || host.split('.')[0], os: info.os || '', version: info.version || '', serverMode: !!info.serverMode } : null;
+  }));
+  peersCache = { at: Date.now(), list: found.filter(Boolean) };
+  return peersCache.list;
+}
+
 /**
  * Everything the phone needs to connect: this PC's Tailscale name, whether the
  * phone app is being served on it (turns Serve on if not), and a fresh pairing code.
@@ -1640,6 +1679,8 @@ if (!app.requestSingleInstanceLock()) {
       control,
       personal: { get: personalPromptInfo, make: makePersonalPrompt, save: savePersonalPrompt },
       themeName: () => settings.theme,
+      version: () => app.getVersion(),
+      tailnetOwner, findPeers,
       // Phone → "Update Violet on my PC"
       pcUpdate: {
         state: () => ({ version: app.getVersion(), ...(updater ? updater.state : {}) }),

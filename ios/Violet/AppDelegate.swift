@@ -37,12 +37,15 @@ enum Theme {
     static let accent = UIColor(red: 0.70, green: 0.53, blue: 1.0, alpha: 1)            // #b388ff
 }
 
-/// One computer running Violet (Windows or Mac).
+/// One computer running Violet (Windows, Mac or Linux).
 struct Computer: Codable, Equatable {
     var url: String          // https://name.tailXXXX.ts.net/
     var name: String         // what the PC calls itself, e.g. "DESKTOP-1GF5ZQE"
     var os: String           // "Windows", "macOS", "Linux" (from the PC), or ""
-    var label: String { os.isEmpty ? name : "\(name) (\(os))" }
+    var version: String? = nil   // Violet version on that computer
+    var nickname: String? = nil  // your own name for it ("Gaming PC")
+    var display: String { (nickname?.isEmpty == false ? nickname! : name) }
+    var label: String { os.isEmpty ? display : "\(display) (\(os))" }
 }
 
 /// Your computers and which one is open. The iOS Settings app edits the current address.
@@ -75,15 +78,35 @@ enum Store {
 
     static var current: Computer? { computers.first { $0.url == url?.absoluteString } }
 
-    /// The PC told us its real name and OS.
-    static func updateCurrent(name: String, os: String) {
+    /// The open PC told us its real name, OS and Violet version.
+    static func updateCurrent(name: String, os: String, version: String = "") {
         guard let u = url?.absoluteString else { return }
+        update(url: u, name: name, os: os, version: version)
+    }
+
+    static func update(url u: String, name: String, os: String, version: String) {
         var list = computers
-        if let i = list.firstIndex(where: { $0.url == u }) {
-            if !name.isEmpty { list[i].name = String(name.prefix(40)) }
-            if !os.isEmpty { list[i].os = String(os.prefix(20)) }
-            computers = list
-        }
+        guard let i = list.firstIndex(where: { $0.url == u }) else { return }
+        var c = list[i]
+        if !name.isEmpty { c.name = String(name.prefix(40)) }
+        if !os.isEmpty { c.os = String(os.prefix(20)) }
+        if !version.isEmpty { c.version = String(version.prefix(20)) }
+        if c != list[i] { list[i] = c; computers = list }
+    }
+
+    /// Your own name for a computer ("" → its real name again).
+    static func rename(url u: String, to nick: String) {
+        var list = computers
+        guard let i = list.firstIndex(where: { $0.url == u }) else { return }
+        let t = nick.trimmingCharacters(in: .whitespacesAndNewlines)
+        list[i].nickname = t.isEmpty ? nil : String(t.prefix(40))
+        computers = list
+    }
+
+    /// Add a computer to the list without opening it.
+    static func add(_ c: Computer) {
+        guard !computers.contains(where: { $0.url == c.url }) else { return }
+        computers.append(c)
     }
 
     /// Forget a computer. Returns the one to open next (or nil → setup screen).

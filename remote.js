@@ -47,6 +47,33 @@ class PhoneServer {
 
   get settings() { return this.getSettings(); }
 
+  /** Public facts about this computer (shown in the phone's computer list). */
+  info() {
+    const os = require('os');
+    return { app: 'Violet', name: os.hostname(), os: ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux' })[process.platform] || process.platform,
+      version: this.version ? this.version() : '', serverMode: !!this.settings.serverMode, autoPair: this.settings.phoneAutoPair !== false };
+  }
+
+  /** Is this request from the same Tailscale account this computer is signed into? */
+  async sameAccount(req) {
+    if (this.settings.phoneAutoPair === false || !this.tailnetOwner) return false;
+    const login = String(req.headers['tailscale-user-login'] || '').trim().toLowerCase();
+    if (!login) return false;
+    try { const owner = String(await this.tailnetOwner() || '').trim().toLowerCase(); return !!owner && owner === login; }
+    catch { return false; }
+  }
+
+  /** New phone token (only its hash is stored). */
+  issueToken(name, how) {
+    const token = crypto.randomBytes(32).toString('base64url');
+    const dev = { id: crypto.randomBytes(6).toString('hex'), name: String(name || 'Phone').slice(0, 40), hash: sha(token), created: Date.now(), lastSeen: Date.now(), how };
+    const s = this.settings;
+    s.phoneDevices = [...(s.phoneDevices || []), dev].slice(-10);
+    this.saveSettings();
+    this.onEvent({ type: 'paired', name: dev.name });
+    return { token, name: s.assistantName || 'Violet' };
+  }
+
   start() {
     this.stop();
     const port = Number(this.settings.phonePort) || 7777;
@@ -147,6 +174,27 @@ class PhoneServer {
       return this.serveFile(res, p === '/' ? 'index.html' : p.slice(1));
     }
 
+    // ----- Who is this computer? (no login: the phone app lists your computers with it) -----
+    if (p === '/api/info' && req.method === 'GET') {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      return this.json(res, 200, this.info());
+    }
+
+    // ----- Automatic pairing: the request came through Tailscale from YOUR account -----
+    // Tailscale Serve adds Tailscale-User-Login (and strips fake ones), and this server
+    // only listens on 127.0.0.1, so the header can't be forged from outside.
+    if (p === '/api/pair-auto' && req.method === 'POST') {
+      const body = await this.readJson(req);
+      if (!(await this.sameAccount(req))) return this.json(res, 403, { error: 'Use the 6-digit code from the computer.', needCode: true });
+      return this.json(res, 200, this.issueToken(body.name, 'auto'));
+    }
+
+    // ----- Your other Violet computers (paired phones, or your own Tailscale account) -----
+    if (p === '/api/peers' && req.method === 'GET') {
+      if (!this.device(req) && !(await this.sameAccount(req))) return this.json(res, 401, { error: 'Not paired.' });
+      return this.json(res, 200, { self: this.info(), peers: this.findPeers ? await this.findPeers() : [] });
+    }
+
     // ----- Pairing -----
     if (p === '/api/pair' && req.method === 'POST') {
       const body = await this.readJson(req);
@@ -155,14 +203,8 @@ class PhoneServer {
       pr.tries++;
       if (pr.tries > 5) { this.pairing = null; return this.json(res, 429, { error: 'Too many tries. Make a new code on your PC.' }); }
       if (String(body.code || '').replace(/\D/g, '') !== pr.code) return this.json(res, 403, { error: 'That code doesn\'t match.' });
-      const token = crypto.randomBytes(32).toString('base64url');
-      const dev = { id: crypto.randomBytes(6).toString('hex'), name: String(body.name || 'iPhone').slice(0, 40), hash: sha(token), created: Date.now(), lastSeen: Date.now() };
-      const s = this.settings;
-      s.phoneDevices = [...(s.phoneDevices || []), dev].slice(-5);
-      this.saveSettings();
       this.pairing = null;
-      this.onEvent({ type: 'paired', name: dev.name });
-      return this.json(res, 200, { token, name: this.settings.assistantName || 'Violet' });
+      return this.json(res, 200, this.issueToken(body.name, 'code'));
     }
 
     // ----- Everything below needs a paired phone -----
@@ -171,7 +213,8 @@ class PhoneServer {
 
     if (p === '/api/hello' && req.method === 'GET') {
       return this.json(res, 200, { ok: true, name: 'Violet', device: dev.name, history: this.history(), calls: this.calls.cards(), pcTheme: this.themeName ? this.themeName() : '',
-        pcName: require('os').hostname(), pcOs: ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux' })[process.platform] || process.platform });
+        pcName: require('os').hostname(), pcOs: ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux' })[process.platform] || process.platform,
+        pcVersion: this.version ? this.version() : '' });
     }
 
     if (p === '/api/chat' && req.method === 'POST') {
