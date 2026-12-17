@@ -20,6 +20,8 @@
     $('set-server-mode').checked = !!settings.serverMode;
     if ($('set-phone-autopair')) $('set-phone-autopair').checked = settings.phoneAutoPair !== false;
     if ($('set-fleet-allow')) $('set-fleet-allow').checked = settings.fleetAllow !== false;
+    if ($('set-backupauto')) $('set-backupauto').checked = settings.backupAuto !== false;
+    if ($('set-backupinstallers')) $('set-backupinstallers').checked = !!settings.backupInstallers;
     window.violet.callMe.status().then(showCallMe).catch(() => {});
     for (const [id, key] of FIELDS) { const el = $(id); if (el && document.activeElement !== el) el.value = settings[key] || ''; }
     refreshPhoneStatus();
@@ -123,6 +125,42 @@
       await saveSettings({ phoneAutoPair: e.target.checked });
       toast(e.target.checked ? 'Phones on your Tailscale account connect without a code.' : 'Phones need the 6-digit code again.');
     });
+    // ---- Backup of everything on GitHub ----
+    const bkAgo = (t) => {
+      const m = Math.round((Date.now() - t) / 60000);
+      return m < 2 ? 'just now' : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+    };
+    async function bkRefresh() {
+      const i = await window.violet.backup.info();
+      $('bk-where').textContent = `Folder: ${i.dir}`;
+      const last = i.last;
+      const ok = last && last.at;
+      $('bk-dot').className = 'upd-dot ' + (i.running ? 'busy' : last && last.error && (!ok || last.failedAt > last.at) ? 'err' : ok ? 'ok' : '');
+      if (!i.running) {
+        $('bk-msg').textContent = last && last.error && (!ok || last.failedAt > last.at) ? `Last try failed: ${last.error}`
+          : ok ? `Last backup ${bkAgo(last.at)} · ${last.message}` : 'No backup yet';
+      }
+      $('btn-bk-run').disabled = !!i.running;
+    }
+    $('set-backupauto').addEventListener('change', (e) => saveSettings({ backupAuto: e.target.checked }));
+    $('set-backupinstallers').addEventListener('change', (e) => saveSettings({ backupInstallers: e.target.checked }));
+    $('btn-bk-run').addEventListener('click', async () => {
+      $('btn-bk-run').disabled = true;
+      const r = await window.violet.backup.run();
+      if (r.ok) toast(`Backed up: ${r.message}`); else toast('Backup failed: ' + r.error, 7000);
+      bkRefresh();
+    });
+    $('btn-bk-open').addEventListener('click', () => window.violet.backup.open());
+    $('btn-bk-folder').addEventListener('click', async () => { if (await window.violet.backup.chooseFolder()) bkRefresh(); });
+    window.violet.backup.onProgress((st) => {
+      $('bk-bar').hidden = !st.running;
+      if (st.pct != null) $('bk-bar-fill').style.width = st.pct + '%';
+      $('bk-msg').textContent = st.text || '';
+      if (st.running) { $('bk-dot').className = 'upd-dot busy'; $('btn-bk-run').disabled = true; }
+      else bkRefresh();
+    });
+    bkRefresh();
+
     $('set-fleet-allow').addEventListener('change', async (e) => {
       await saveSettings({ fleetAllow: e.target.checked });
       toast(e.target.checked ? 'Your other computers can control this one again.' : 'Your other computers can no longer control this one.');

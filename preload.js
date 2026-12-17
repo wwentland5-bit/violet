@@ -24,6 +24,13 @@ contextBridge.exposeInMainWorld('violet', {
     start: (text, deep) => ipcRenderer.invoke('control:start', { text, deep }),
     stop: () => ipcRenderer.invoke('control:stop')
   },
+  backup: {
+    info: () => ipcRenderer.invoke('backup:info'),
+    run: () => ipcRenderer.invoke('backup:run'),
+    open: () => ipcRenderer.invoke('backup:open'),
+    chooseFolder: () => ipcRenderer.invoke('backup:choose-folder'),
+    onProgress: (cb) => listen('backup:progress', cb)
+  },
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
     set: (patch) => ipcRenderer.invoke('settings:set', patch),

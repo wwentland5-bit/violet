@@ -383,6 +383,20 @@
           </div>
         </div>
 
+        <h3>Backup</h3>
+        <div class="upd-card">
+          <div class="upd-top"><span class="upd-dot" id="bk-dot"></span><b>Backup of everything on GitHub</b><span class="upd-msg" id="bk-msg"></span></div>
+          <div class="upd-bar" id="bk-bar" hidden><i id="bk-bar-fill"></i></div>
+          <p class="hint">Saves all of Violet's code plus the newest iPhone and Android apps on this computer, in case anything happens to GitHub. <span id="bk-where"></span></p>
+          <label class="toggle"><input type="checkbox" id="set-backupauto"><span>Back up by itself once a week (keeps the newest 5)</span></label>
+          <label class="toggle"><input type="checkbox" id="set-backupinstallers"><span>Also save the Windows, Mac and Linux installers (about 450 MB per backup)</span></label>
+          <div class="row-buttons">
+            <button class="btn small" id="btn-bk-run">Back up now</button>
+            <button class="btn ghost small" id="btn-bk-open">Open backups</button>
+            <button class="btn ghost small" id="btn-bk-folder">Change folder</button>
+          </div>
+        </div>
+
         <h3>Behavior</h3>
         <label class="toggle"><input type="checkbox" id="set-classic"><span>Classic UI: the original see-through panel (Ctrl+Shift+U)</span></label>
         <label class="field"><span>Quick Ask hotkey</span><input type="text" id="set-quickhotkey" readonly title="Click, then press your new key combo"></label>

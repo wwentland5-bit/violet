@@ -161,6 +161,10 @@ const DEFAULT_SETTINGS = {
   phoneEnabled: false,
   phonePort: 7777,                // local only; Tailscale Serve carries it to your phone
   phoneAutoPair: true,            // phones on my own Tailscale account pair without a code
+  backupAuto: true,               // weekly backup of everything on GitHub to Documents/Violet Backups
+  backupInstallers: false,        // also save the Windows / Mac / Linux installers (~450 MB)
+  backupDir: '',                  // empty = Documents/Violet Backups
+  lastBackup: null,
   fleetAllow: true,               // my other computers (same Tailscale account) may control this one
   knownComputers: {},             // other Violet computers seen on Tailscale (for wake + "restart the server")
   phoneDevices: [],               // paired phones (token hashes only)
@@ -231,6 +235,8 @@ let sip = null;     // SipCaller (Violet calls you for free)
 let screenShare = null; // phone sees / controls this PC
 let setSettingsFn = null; // applies a settings change (PC screen or phone)
 let updater = null;
+let backup = null;
+const { Backup } = require('./backup');
 let whatsNew = null;   // {version, notes} shown once after an update
 let embedsReady = false;
 let boundsTimer = null;
@@ -1604,6 +1610,24 @@ function setupIpc() {
   ipcMain.handle('themes:import-path', (_e, filePath) => importTheme(filePath));
   ipcMain.handle('themes:open-folder', () => shell.openPath(THEMES_DIR));
 
+  // ---- Backup ----
+  ipcMain.handle('backup:info', () => ({ dir: backup ? backup.dir() : '', list: backup ? backup.list() : [], running: !!(backup && backup.running), last: settings.lastBackup }));
+  ipcMain.handle('backup:run', async () => {
+    try { const r = await backup.run({ quiet: false }); return { ok: true, ...r }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('backup:open', () => {
+    const d = backup.dir();
+    fs.mkdirSync(d, { recursive: true });
+    return shell.openPath((settings.lastBackup && settings.lastBackup.path && fs.existsSync(settings.lastBackup.path)) ? settings.lastBackup.path : d);
+  });
+  ipcMain.handle('backup:choose-folder', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Where should backups go?', defaultPath: backup.dir(), properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    setSettingsFn({ backupDir: r.filePaths[0] });
+    return r.filePaths[0];
+  });
+
   ipcMain.handle('window:hide', () => win.hide());
 
   ipcMain.handle('open-external', (_e, url) => {
@@ -1834,6 +1858,20 @@ if (!app.requestSingleInstanceLock()) {
       beforeInstall: () => { app.isQuitting = true; }
     });
     updater.configure();
+
+    // Backup of everything on GitHub (weekly + "Back up now")
+    backup = new Backup({
+      getSettings: () => settings, saveSettings,
+      getRepo: () => (updater && updater.repo()) || { owner: 'wwentland5-bit', repo: 'violet' },
+      defaultDir: path.join(app.getPath('documents'), 'Violet Backups'),
+      onProgress: (st) => {
+        send('backup:progress', st);
+        if (st.done && !st.quiet) new Notification({ title: 'Violet backup done', body: st.text }).show();
+        if (st.error && !st.quiet) new Notification({ title: 'Violet backup failed', body: st.error }).show();
+      }
+    });
+    setTimeout(() => backup.maybeAuto(), 90000);
+    setInterval(() => backup.maybeAuto(), 4 * 3600000);
 
     win.once('ready-to-show', () => {
       if (settings.windowMode === 'full') applyMode('full');

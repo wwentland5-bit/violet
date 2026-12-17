@@ -1420,3 +1420,10 @@ body.hud .dash-state { margin-top: 48px; }
 .phone-qr .phone-qr-img svg path { fill: #0d0a1a !important; stroke: none !important; }
 .phone-qr .phone-qr-img svg rect { fill: #ffffff !important; stroke: none !important; }
 #pp-status.bad { color: #ff8a8a; }
+/* Backup status dot */
+.upd-dot { background: #94a3b8; }
+.upd-dot.ok { background: #4ade80; }
+.upd-dot.busy { background: #fbbf24; animation: bkPulse 1.2s ease-in-out infinite; }
+.upd-dot.err { background: #f87171; }
+@keyframes bkPulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .upd-dot.busy { animation: none; } }
