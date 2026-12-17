@@ -19,6 +19,7 @@
     $('set-phone-screen').value = settings.phoneScreen || 'off';
     $('set-server-mode').checked = !!settings.serverMode;
     if ($('set-phone-autopair')) $('set-phone-autopair').checked = settings.phoneAutoPair !== false;
+    if ($('set-fleet-allow')) $('set-fleet-allow').checked = settings.fleetAllow !== false;
     window.violet.callMe.status().then(showCallMe).catch(() => {});
     for (const [id, key] of FIELDS) { const el = $(id); if (el && document.activeElement !== el) el.value = settings[key] || ''; }
     refreshPhoneStatus();
@@ -122,6 +123,10 @@
       await saveSettings({ phoneAutoPair: e.target.checked });
       toast(e.target.checked ? 'Phones on your Tailscale account connect without a code.' : 'Phones need the 6-digit code again.');
     });
+    $('set-fleet-allow').addEventListener('change', async (e) => {
+      await saveSettings({ fleetAllow: e.target.checked });
+      toast(e.target.checked ? 'Your other computers can control this one again.' : 'Your other computers can no longer control this one.');
+    });
     // ---- Server PC mode ----
     $('set-server-mode').addEventListener('change', async (e) => {
       await saveSettings({ serverMode: e.target.checked });
@@ -170,6 +175,7 @@
     window.violet.phone.onEvent((e) => {
       if (e.type === 'paired') toast(`${e.name} is paired. You can talk to Violet from it now.`, 5000);
       if (e.type === 'error') toast(e.text, 6000);
+      if (e.type === 'fleet') toast(`${e.from} asked this computer to ${e.action === 'ask' ? 'answer a question' : e.action}.`, 6000);
       refreshPhoneStatus();
     });
     // Refresh whenever the tab opens

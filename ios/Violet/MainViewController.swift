@@ -51,10 +51,13 @@ final class MainViewController: UIViewController {
                                                          options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP])
 
         // Address changed in the iOS Settings app while we were in the background
+        NotificationCenter.default.addObserver(self, selector: #selector(appWentAway),
+                                               name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive),
                                                name: UIApplication.didBecomeActiveNotification, object: nil)
 
         if let url = Store.url { load(url) } else { showSetup() }
+        lockIfNeeded(force: true)
         // Get the newest phone screens; the very first copy is shown right away
         let hadCopy = PhoneUI.cached != nil
         PhoneUI.refresh(force: !hadCopy) { [weak self] v in if v != nil, !hadCopy, self?.setupView.isHidden == true { self?.reload() } }
@@ -77,7 +80,7 @@ final class MainViewController: UIViewController {
         let bridge = config.userContentController
         bridge.add(WeakHandler(self), name: "violet")           // window.webkit.messageHandlers.violet
         // Let the web app know it's inside the native app
-        bridge.addUserScript(WKUserScript(source: "window.VioletNative = { version: '\(Updater.currentVersion)' };",
+        bridge.addUserScript(WKUserScript(source: "window.VioletNative = { version: '\(Updater.currentVersion)', platform: 'ios', auth: true };",
                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
 
         webView = WKWebView(frame: .zero, configuration: config)
@@ -150,6 +153,7 @@ final class MainViewController: UIViewController {
         let sheet = UIAlertController(title: "Violet app \(Updater.currentVersion)", message: info, preferredStyle: .actionSheet)
         sheet.addAction(UIAlertAction(title: "Your computers (\(Store.computers.count))", style: .default) { [weak self] _ in self?.showComputers() })
         sheet.addAction(UIAlertAction(title: "Add a computer", style: .default) { [weak self] _ in self?.showSetup(adding: true) })
+        sheet.addAction(UIAlertAction(title: "Security (\(Security.methodName))", style: .default) { [weak self] _ in self?.showSecurity() })
         sheet.addAction(UIAlertAction(title: "Check for updates", style: .default) { [weak self] _ in
             guard let self else { return }
             Updater.check(from: self, force: true)
@@ -204,7 +208,45 @@ final class MainViewController: UIViewController {
         computersView.isHidden = true
     }
 
+    // MARK: - App lock
+
+    private var lockView: LockView?
+    private var wentAway: Date?
+    @objc private func appWentAway() { wentAway = Date() }
+
+    private func lockIfNeeded(force: Bool = false) {
+        guard Security.lockOnOpen, lockView == nil else { return }
+        if !force, let t = wentAway, Date().timeIntervalSince(t) < 60 { return }
+        let v = LockView(frame: view.bounds)
+        v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        v.onUnlock = { [weak self] in
+            UIView.animate(withDuration: 0.25, animations: { self?.lockView?.alpha = 0 }) { _ in self?.lockView?.removeFromSuperview(); self?.lockView = nil }
+        }
+        view.addSubview(v)
+        lockView = v
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { v.unlock() }
+    }
+
+    /// ⚙ → Security
+    private func showSecurity() {
+        let m = Security.methodName
+        let sheet = UIAlertController(title: "Security", message: "\(m) protects restart, shut down, sleep, lock, turning server mode off and controlling a computer's screen.", preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: "\(m) for risky actions: \(Security.risky ? "On" : "Off")", style: .default) { _ in
+            // Turning protection OFF needs Face ID too
+            if Security.risky { Security.confirm("Turn off \(m) for risky actions") { ok in if ok { Security.risky = false } } }
+            else { Security.risky = true }
+        })
+        sheet.addAction(UIAlertAction(title: "Lock Violet when it opens: \(Security.lockOnOpen ? "On" : "Off")", style: .default) { _ in
+            if Security.lockOnOpen { Security.confirm("Stop locking Violet") { ok in if ok { Security.lockOnOpen = false } } }
+            else { Security.confirm("Lock Violet with \(m)") { ok in if ok { Security.lockOnOpen = true } } }
+        })
+        sheet.addAction(UIAlertAction(title: "Done", style: .cancel))
+        if let pop = sheet.popoverPresentationController { pop.sourceView = view; pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1) }
+        present(sheet, animated: true)
+    }
+
     @objc private func appBecameActive() {
+        lockIfNeeded()
         // "Check for updates now" switch in iPhone Settings → Violet
         let d = UserDefaults.standard
         if d.bool(forKey: "checkUpdatesNow") { d.set(false, forKey: "checkUpdatesNow"); Updater.check(from: self, force: true) }
@@ -234,6 +276,12 @@ final class MainViewController: UIViewController {
         if msg["changeAddress"] as? Bool == true { showSetup() }
         if msg["openSettings"] as? Bool == true { showAppSettings() }
         if msg["reload"] as? Bool == true { reload() }
+        // Face ID before a risky action (the page waits for window.__violetAuth)
+        if let a = msg["auth"] as? [String: Any], let id = a["id"] as? Int {
+            let answer = { [weak self] (ok: Bool) in self?.webView.evaluateJavaScript("window.__violetAuth && window.__violetAuth(\(id), \(ok))") }
+            if !Security.risky { answer(true) }
+            else { Security.confirm(String((a["reason"] as? String ?? "Confirm it's you").prefix(120))) { ok in answer(ok) } }
+        }
         // The PC said who it is: name it in the computer list
         if let info = msg["pcInfo"] as? [String: Any] {
             Store.updateCurrent(name: info["name"] as? String ?? "", os: info["os"] as? String ?? "", version: info["version"] as? String ?? "")

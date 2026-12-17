@@ -475,7 +475,8 @@ function displayText(raw) {
     .replace(/<remember\b[^>]*>[\s\S]*?<\/remember>/gi, '')
     .replace(/<forget>\s*m\d+\s*<\/forget>/gi, '')
     .replace(/<violet_widget>[\s\S]*?<\/violet_widget>/gi, '')
-    .replace(/<(remember|forget|violet_widget)\b[\s\S]*$/i, '');
+    .replace(/<violet_computer\b[^>]*(\/>|>[\s\S]*?<\/violet_computer>)/gi, '')
+    .replace(/<(remember|forget|violet_widget|violet_computer)\b[\s\S]*$/i, '');
   t = t.replace(/<violet_file\s+path="([^"]+)"(?:\s+action="(\w+)")?\s*>[\s\S]*?<\/violet_file>/gi,
     (_, p, a) => `\n\n> ${a === 'delete' ? '🗑️' : '📝'} **${p}**: ${a === 'delete' ? 'delete' : 'change'} ready below\n\n`);
   // A block that's still streaming in

@@ -177,7 +177,44 @@ class PhoneServer {
     // ----- Who is this computer? (no login: the phone app lists your computers with it) -----
     if (p === '/api/info' && req.method === 'GET') {
       res.setHeader('Access-Control-Allow-Origin', '*');
-      return this.json(res, 200, this.info());
+      const info = this.info();
+      // Your own devices also learn how to wake this computer later
+      if (this.wakeInfo && (this.device(req) || await this.sameAccount(req))) info.wake = this.wakeInfo();
+      return this.json(res, 200, info);
+    }
+
+    // ----- Live stats / wake / computer-to-computer (paired phones or your own account) -----
+    if (p === '/api/stats' || p === '/api/wake' || p === '/api/fleet') {
+      const mine = await this.sameAccount(req);
+      if (!mine && (p === '/api/fleet' || !this.device(req))) return this.json(res, 401, { error: 'Not allowed.' });
+      try {
+        if (p === '/api/stats' && req.method === 'GET') {
+          if (!this.stats) return this.json(res, 404, { error: 'Update Violet on the computer to use this.' });
+          const s = await this.stats.read();
+          return this.json(res, 200, { ...s, summary: this.stats.summary(s) });
+        }
+        if (p === '/api/wake' && req.method === 'POST') {
+          const body = await this.readJson(req, 4096);
+          return this.json(res, 200, await this.fleet.wakeHost(String(body.host || ''), Array.isArray(body.macs) ? body.macs : []));
+        }
+        if (p === '/api/fleet' && req.method === 'POST') {
+          if (this.settings.fleetAllow === false) return this.json(res, 403, { error: 'This computer has "Let my other computers control this one" turned off.' });
+          const body = await this.readJson(req, 8192);
+          const action = String(body.action || '');
+          const from = String(body.from || 'another computer').slice(0, 60);
+          this.onEvent({ type: 'fleet', action, from });
+          if (action === 'ask') {
+            const text = String(body.text || '').trim().slice(0, 2000);
+            if (!text) return this.json(res, 400, { error: 'Nothing to ask.' });
+            const r = await this.chat(`[Request from my other computer "${from}" (also running Violet). Do it here on this computer and answer in 1-3 short sentences.]\n${text}`, () => {});
+            return this.json(res, r.error ? 500 : 200, { text: r.text || '', error: r.error || undefined });
+          }
+          if (!this.control) return this.json(res, 404, { error: 'Update Violet on that computer.' });
+          await this.control.system(action);
+          return this.json(res, 200, { ok: true });
+        }
+        return this.json(res, 405, { error: 'Wrong method.' });
+      } catch (err) { return this.json(res, err.status || 500, { error: err.message }); }
     }
 
     // ----- Automatic pairing: the request came through Tailscale from YOUR account -----
@@ -192,7 +229,7 @@ class PhoneServer {
     // ----- Your other Violet computers (paired phones, or your own Tailscale account) -----
     if (p === '/api/peers' && req.method === 'GET') {
       if (!this.device(req) && !(await this.sameAccount(req))) return this.json(res, 401, { error: 'Not paired.' });
-      return this.json(res, 200, { self: this.info(), peers: this.findPeers ? await this.findPeers() : [] });
+      return this.json(res, 200, { self: this.info(), peers: this.fleet ? await this.fleet.list() : this.findPeers ? await this.findPeers() : [] });
     }
 
     // ----- Pairing -----

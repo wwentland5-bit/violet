@@ -44,6 +44,7 @@ struct Computer: Codable, Equatable {
     var os: String           // "Windows", "macOS", "Linux" (from the PC), or ""
     var version: String? = nil   // Violet version on that computer
     var nickname: String? = nil  // your own name for it ("Gaming PC")
+    var macs: [String]? = nil    // network card addresses, to wake it when it sleeps
     var display: String { (nickname?.isEmpty == false ? nickname! : name) }
     var label: String { os.isEmpty ? display : "\(display) (\(os))" }
 }
@@ -84,10 +85,11 @@ enum Store {
         update(url: u, name: name, os: os, version: version)
     }
 
-    static func update(url u: String, name: String, os: String, version: String) {
+    static func update(url u: String, name: String, os: String, version: String, macs: [String] = []) {
         var list = computers
         guard let i = list.firstIndex(where: { $0.url == u }) else { return }
         var c = list[i]
+        if !macs.isEmpty { c.macs = Array(macs.prefix(8)) }
         if !name.isEmpty { c.name = String(name.prefix(40)) }
         if !os.isEmpty { c.os = String(os.prefix(20)) }
         if !version.isEmpty { c.version = String(version.prefix(20)) }

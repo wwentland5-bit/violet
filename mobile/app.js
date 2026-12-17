@@ -71,9 +71,26 @@
     if (b) { b.hidden = false; b.addEventListener('click', () => native({ changeAddress: true })); }
   }
   // Shared with screen.js (the "Your PC" view)
+  // Face ID / fingerprint check before risky things (only inside the apps; the app decides
+  // whether to really ask, based on its Security setting). Resolves true/false.
+  const authWait = {};
+  let authSeq = 0, authOkUntil = 0;
+  window.__violetAuth = (id, ok) => { const f = authWait[id]; if (f) { delete authWait[id]; f(!!ok); } };
+  function confirmIdentity(reason, { remember = 0 } = {}) {
+    const N = window.VioletNative;
+    if (!nativeBridge || !N || !N.auth) return Promise.resolve(true);
+    if (remember && Date.now() < authOkUntil) return Promise.resolve(true);
+    const id = ++authSeq;
+    return new Promise((resolve) => {
+      authWait[id] = (ok) => { if (ok && remember) authOkUntil = Date.now() + remember; resolve(ok); };
+      native({ auth: { id, reason: String(reason).slice(0, 120) } });
+      setTimeout(() => window.__violetAuth(id, false), 90000);
+    });
+  }
+
   // Reload: inside the apps, ask them (they show the newest phone screens, not this computer's copy)
   const reload = () => { if (nativeBridge) native({ reload: true }); else location.reload(); };
-  window.VioletApp = { api, show: (w) => show(w), native, reload };
+  window.VioletApp = { api, show: (w) => show(w), native, reload, confirmIdentity };
 
   function setConn(ok, text) {
     $('conn-dot').classList.toggle('off', !ok);

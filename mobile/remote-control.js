@@ -53,7 +53,33 @@
   async function load() {
     try { state = await call('/api/control'); render(); status(''); }
     catch (err) { $('cc-pc-sub').textContent = friendly(err); }
+    loadStats();
   }
+
+  // ---------- Live stats (Violet 4.20+ on the computer) ----------
+  let statsTimer = null;
+  async function loadStats() {
+    clearTimeout(statsTimer);
+    if ($('pz').hidden) return;   // sheet closed: stop polling
+    try {
+      const res = await app.api('/api/stats');
+      if (res.ok) {
+        const s = await res.json();
+        const el = $('cc-stats');
+        el.hidden = false;
+        const bar = (label, pct, text) => `<div class="cc-stat"><span>${label}</span><i style="--p:${Math.max(0, Math.min(100, pct || 0))}%"></i><b>${text}</b></div>`;
+        let html = '';
+        if (s.cpuPercent != null) html += bar('CPU', s.cpuPercent, `${s.cpuPercent}%${s.cpuTempC ? ` · ${s.cpuTempC}°C` : ''}`);
+        html += bar('Memory', 100 * s.memUsedGB / s.memTotalGB, `${s.memUsedGB} / ${s.memTotalGB} GB`);
+        if (s.disk) html += bar('Disk', 100 * (1 - s.disk.freeGB / s.disk.totalGB), `${Math.round(s.disk.freeGB)} GB free`);
+        if (s.gpu) html += bar('GPU', s.gpu.loadPercent, `${s.gpu.loadPercent}%${s.gpu.tempC ? ` · ${s.gpu.tempC}°C` : ''}`);
+        html += `<p class="cc-uptime">On for ${s.uptimeHours < 48 ? s.uptimeHours + ' hours' : Math.round(s.uptimeHours / 24) + ' days'}</p>`;
+        el.innerHTML = html;
+      }
+    } catch { /* older Violet on the computer: no stats */ }
+    statsTimer = setTimeout(loadStats, 4000);
+  }
+
   // Reload whenever the sheet opens
   $('btn-personalize').addEventListener('click', () => setTimeout(load, 50));
 
@@ -74,6 +100,7 @@
   });
   $('cc-server-off').addEventListener('click', async () => {
     if (!confirm('Turn server mode off? Violet stops starting with the computer and the computer may go to sleep.')) return;
+    if (!(await app.confirmIdentity('Turn off server mode'))) return status('Not confirmed.', true);
     try { state = await call('/api/control', { serverMode: false }); render(); status('Server mode is off.'); }
     catch (err) { status(friendly(err), true); }
   });
@@ -82,6 +109,7 @@
   document.querySelectorAll('[data-sys]').forEach((b) => b.addEventListener('click', async () => {
     const ask = b.dataset.confirm;
     if (ask && !confirm(ask)) return;
+    if (ask && !(await app.confirmIdentity(b.textContent.trim() + ' the computer'))) return status('Not confirmed.', true);
     app.native({ haptic: ask ? 'heavy' : 'light' });
     try {
       await call('/api/control/system', { action: b.dataset.sys });

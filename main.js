@@ -161,6 +161,8 @@ const DEFAULT_SETTINGS = {
   phoneEnabled: false,
   phonePort: 7777,                // local only; Tailscale Serve carries it to your phone
   phoneAutoPair: true,            // phones on my own Tailscale account pair without a code
+  fleetAllow: true,               // my other computers (same Tailscale account) may control this one
+  knownComputers: {},             // other Violet computers seen on Tailscale (for wake + "restart the server")
   phoneDevices: [],               // paired phones (token hashes only)
   phoneSpeak: true,               // phone reads replies aloud with Piper
   phoneScreen: 'off',             // phone can see this PC: 'off' | 'view' | 'control'
@@ -267,6 +269,8 @@ function buildInstructions(deep) {
   if (projects && projects.active) text += '\n\n' + projects.promptBlock();
   if (calls) text += '\n\n' + calls.promptBlock();
   text += '\n\n' + callMeBlock();
+  const comps = computersBlock();
+  if (comps) text += '\n\n' + comps;
   if (deep) text += DEEP_INSTRUCTIONS;
   return text;
 }
@@ -862,8 +866,8 @@ try { phoneChat = JSON.parse(fs.readFileSync(path.join(USER_DIR, 'phone-chat.jso
 /** Remove Violet's action tags so the phone shows/speaks clean text. */
 function stripTags(t) {
   return String(t || '')
-    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme)\b[^>]*\/>/gi, '')
+    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer)\b[^>]*\/>/gi, '')
     .replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -911,10 +915,13 @@ async function runPhoneChat(text, onText) {
   dashboard.applyTags(full, (b) => send('dashboard:blocked', b)).catch(() => {});
   const cards = calls ? calls.extract(full) : [];
   applyCallMe(full);
+  const compLines = await applyComputerTags(full);
+  if (compLines.length) onText('\n\n' + compLines.join('\n'));
+  const shown = stripTags(full) + (compLines.length ? '\n\n' + compLines.join('\n') : '');
   phoneChat.sessionId = phoneBridge.sessionId || phoneChat.sessionId;
-  phoneChat.messages = [...(phoneChat.messages || []), { role: 'user', text, at: Date.now() }, { role: 'assistant', text: stripTags(full), at: Date.now() }].slice(-60);
+  phoneChat.messages = [...(phoneChat.messages || []), { role: 'user', text, at: Date.now() }, { role: 'assistant', text: shown, at: Date.now() }].slice(-60);
   try { fs.writeFileSync(PHONE_CHAT_FILE(), JSON.stringify(phoneChat)); } catch { /* best effort */ }
-  return { text: stripTags(full), error: res.error && !full ? res.error : null, cards };
+  return { text: shown, error: res.error && !full ? res.error : null, cards };
 }
 
 // ---------- "Make my prompt": you say what you like, Violet writes its own instructions ----------
@@ -998,10 +1005,47 @@ async function findPeers() {
   const found = await Promise.all(peers.map(async (p) => {
     const host = String(p.DNSName).replace(/\.$/, '');
     const info = await fetchInfo(host);
-    return info ? { url: `https://${host}/`, name: info.name || host.split('.')[0], os: info.os || '', version: info.version || '', serverMode: !!info.serverMode } : null;
+    return info ? { url: `https://${host}/`, name: info.name || host.split('.')[0], os: info.os || '', version: info.version || '', serverMode: !!info.serverMode, wake: info.wake } : null;
   }));
   peersCache = { at: Date.now(), list: found.filter(Boolean) };
   return peersCache.list;
+}
+
+// ---------- Your computers working together ----------
+const statsMod = require('./stats');
+const { Fleet, wakeInfo } = require('./fleet');
+const fleet = new Fleet({ getSettings: () => settings, saveSettings: () => saveSettings(), findPeers });
+let fleetCache = [];
+function refreshFleet() { fleet.list().then((l) => { fleetCache = l; }, () => {}); }
+
+/** Tells Violet about your other computers (list refreshed in the background). */
+function computersBlock() {
+  refreshFleet();
+  if (!fleetCache.length) return '';
+  const list = fleetCache.map(c => `- ${c.name} (${c.os || '?'}, ${c.online ? 'online' : 'offline' + (c.canWake ? ', can be woken' : '')})`).join('\n');
+  return 'THE USER\'S OTHER COMPUTERS (also running Violet):\n' + list + '\n' +
+    'You can act on one when the user asks: put at the END of your reply ' +
+    '<violet_computer name="NAME" action="ACTION">optional text</violet_computer>. ACTION is one of: ' +
+    'status (CPU/RAM/disk/temps), wake (wake a sleeping one), ask (the text is a question or task for that computer\'s Violet, e.g. "is my download finished?"), ' +
+    'lock, sleep, restart, shutdown, cancelShutdown, volumeUp, volumeDown, mute, playPause, next, previous. ' +
+    'Only restart, shut down or sleep a computer when the user clearly asked for it. Never mention the tags; the result is added under your reply.';
+}
+
+const COMPUTER_RE = /<violet_computer\b([^>]*)>([\s\S]*?)<\/violet_computer>|<violet_computer\b([^>]*)\/>/gi;
+/** Run the computer actions a reply asked for; returns the sentences to show. */
+async function applyComputerTags(text, onStatus) {
+  const lines = [];
+  const found = [...String(text || '').matchAll(COMPUTER_RE)].slice(0, 4);
+  for (const m of found) {
+    const attrs = m[1] || m[3] || '';
+    const get = (k) => ((new RegExp(k + '="([^"]*)"', 'i').exec(attrs) || [])[1] || '').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+    const name = get('name'), action = get('action');
+    try {
+      if (onStatus) onStatus(action === 'ask' ? `Asking ${name}…` : action === 'wake' ? `Waking ${name}…` : `Talking to ${name}…`);
+      lines.push('🖥️ ' + await fleet.act(name, action, m[2] || ''));
+    } catch (err) { lines.push('🖥️ ' + err.message); }
+  }
+  return lines;
 }
 
 /**
@@ -1224,8 +1268,12 @@ function setupIpc() {
       if (callCards.length) emit({ type: 'calls', calls: callCards });
       applyCallMe(res.text);
       chats.setSession(bridge.sessionId);
-      emit({ type: 'done', stopped: !!res.stopped });
-      send('chats:changed');
+      const finish = (lines) => {
+        if (lines.length) emit({ type: 'delta', text: '\n\n' + lines.join('\n') });
+        emit({ type: 'done', stopped: !!res.stopped });
+        send('chats:changed');
+      };
+      applyComputerTags(res.text, (st) => emit({ type: 'status', text: st })).then(finish, () => finish([]));
     });
     return { ok: true };
   });
@@ -1680,7 +1728,7 @@ if (!app.requestSingleInstanceLock()) {
       personal: { get: personalPromptInfo, make: makePersonalPrompt, save: savePersonalPrompt },
       themeName: () => settings.theme,
       version: () => app.getVersion(),
-      tailnetOwner, findPeers,
+      tailnetOwner, findPeers, fleet, stats: statsMod, wakeInfo,
       // Phone → "Update Violet on my PC"
       pcUpdate: {
         state: () => ({ version: app.getVersion(), ...(updater ? updater.state : {}) }),

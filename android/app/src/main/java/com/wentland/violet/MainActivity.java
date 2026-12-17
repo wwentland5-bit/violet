@@ -74,7 +74,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private View setupView, offlineView;
     private EditText addressField;
-    private TextView setupStatus, offlineDetail;
+    private TextView setupStatus;
     private Button setupCancel;
     private PermissionRequest pendingMic;
     private ValueCallback<Uri[]> pendingFiles;
@@ -156,6 +156,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        lockIfNeeded();
         refreshUi(false, null);   // used the next time a computer opens
     }
 
@@ -179,7 +180,7 @@ public class MainActivity extends Activity {
 
         web.addJavascriptInterface(new Bridge(), "VioletAndroid");
         // Same bridge shape as the iPhone app, ready before the page's own scripts run
-        String shim = "window.VioletNative={version:'" + BuildConfig.VERSION_NAME + "',platform:'android'};" +
+        String shim = "window.VioletNative={version:'" + BuildConfig.VERSION_NAME + "',platform:'android',auth:true};" +
                 "window.webkit=window.webkit||{};window.webkit.messageHandlers={violet:{postMessage:function(m){VioletAndroid.post(JSON.stringify(m));}}};";
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(web, shim, Collections.singleton("*"));
@@ -200,7 +201,7 @@ public class MainActivity extends Activity {
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame()) showOffline(String.valueOf(e.getDescription()));
             }
-            @Override public void onPageFinished(WebView v, String url) { offlineView.setVisibility(View.GONE); }
+            @Override public void onPageFinished(WebView v, String url) { }
         });
 
         web.setWebChromeClient(new WebChromeClient() {
@@ -330,6 +331,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
+        if (code == AppLock.REQ_CONFIRM) { AppLock.keyguardResult(result); return; }
         if (code == REQ_FILE && pendingFiles != null) {
             pendingFiles.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
             pendingFiles = null;
@@ -371,6 +373,13 @@ public class MainActivity extends Activity {
                     if (m.optBoolean("changeAddress")) showSetup(currentUrl() != null);
                     if (m.optBoolean("openSettings")) showAppSettings();
                     if (m.optBoolean("reload") && currentUrl() != null) load(currentUrl(), null);
+                    JSONObject auth = m.optJSONObject("auth");
+                    if (auth != null) {
+                        int id = auth.optInt("id");
+                        AppLock.Result answer = ok -> web.evaluateJavascript("window.__violetAuth && window.__violetAuth(" + id + "," + ok + ")", null);
+                        if (!AppLock.risky(prefs)) answer.done(true);
+                        else AppLock.confirm(MainActivity.this, auth.optString("reason", "Confirm it's you"), answer);
+                    }
                     JSONObject info = m.optJSONObject("pcInfo");
                     if (info != null) nameCurrent(info.optString("name"), info.optString("os"));
                 } catch (Exception ignored) { }
@@ -411,43 +420,20 @@ public class MainActivity extends Activity {
     // ---------------- The ⚙ menu ----------------
 
     private void showAppSettings() {
-        JSONArray a = computers();
         JSONObject cur = currentComputer();
-        java.util.List<String> items = new java.util.ArrayList<>();
-        java.util.List<Runnable> acts = new java.util.ArrayList<>();
-        for (int i = 0; i < a.length(); i++) {
-            JSONObject c = a.optJSONObject(i);
-            if (c == null || (cur != null && c.optString("url").equals(cur.optString("url")))) continue;
-            final String url = c.optString("url");
-            items.add("Switch to " + label(c));
-            acts.add(() -> load(url, null));
-        }
-        items.add("Add a computer"); acts.add(() -> showSetup(true));
-        items.add("Check for updates"); acts.add(() -> { checkForUpdate(true); refreshUi(true, () -> { if (currentUrl() != null) load(currentUrl(), null); }); });
-        items.add("Reload"); acts.add(() -> { if (currentUrl() != null) load(currentUrl(), null); });
-        if (cur != null) {
-            final JSONObject rm = cur;
-            items.add("Remove " + cur.optString("name")); acts.add(() -> confirmRemove(rm));
-        }
+        String[] items = { "Your computers (" + computers().length() + ")", "Add a computer", "Security", "Check for updates", "Reload" };
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Violet " + BuildConfig.VERSION_NAME + (cur != null ? " · " + label(cur) : "") + (usingBundle ? " · screens " + uiVersion(String.valueOf(cachedUi())) : ""))
-                .setItems(items.toArray(new String[0]), (d, which) -> acts.get(which).run())
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    private void confirmRemove(JSONObject c) {
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Remove " + c.optString("name") + "?")
-                .setMessage("You can add it again any time by scanning its QR code.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Remove", (d, w) -> {
-                    JSONArray a = computers(), keep = new JSONArray();
-                    for (int i = 0; i < a.length(); i++) if (!a.optJSONObject(i).optString("url").equals(c.optString("url"))) keep.put(a.optJSONObject(i));
-                    saveComputers(keep);
-                    if (keep.length() > 0) load(keep.optJSONObject(0).optString("url"), null);
-                    else { prefs.edit().remove("current").apply(); showSetup(false); }
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0: showComputers(); break;
+                        case 1: showSetup(true); break;
+                        case 2: showSecurity(); break;
+                        case 3: checkForUpdate(true); refreshUi(true, () -> { if (currentUrl() != null) load(currentUrl(), null); }); break;
+                        default: if (currentUrl() != null) load(currentUrl(), null);
+                    }
                 })
+                .setNegativeButton("Cancel", null)
                 .show();
     }
 
@@ -563,36 +549,85 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    // ---------------- Can't reach the computer ----------------
+    // ---------------- Your computers (also the "can't reach it" screen) ----------------
+
+    private ComputersScreen computersScreen;
 
     private void buildOffline() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(dp(28), dp(28), dp(28), dp(28));
-        box.setBackgroundColor(BG);
-        box.addView(text("Can't reach your computer", 24, TEXT, true));
-        offlineDetail = text("", 15, MUTED, false);
-        offlineDetail.setPadding(0, dp(12), 0, dp(24));
-        box.addView(offlineDetail);
-        Button retry = button("Try again", true);
-        retry.setOnClickListener(v -> { if (currentUrl() != null) load(currentUrl(), null); });
-        box.addView(retry, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
-        Button change = button("Switch or add a computer", false);
-        change.setOnClickListener(v -> { if (computers().length() > 1) showAppSettings(); else showSetup(true); });
-        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
-        cp.topMargin = dp(10);
-        box.addView(change, cp);
-        offlineView = box;
+        computersScreen = new ComputersScreen(this, new ComputersScreen.Host() {
+            @Override public JSONArray computers() { return MainActivity.this.computers(); }
+            @Override public void saveComputers(JSONArray a) {
+                MainActivity.this.saveComputers(a);
+                // Removed the open one? Point at the first one left
+                String cur = currentUrl(); boolean still = false;
+                for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i).optString("url").equals(cur)) still = true;
+                if (!still) { if (a.length() > 0) prefs.edit().putString("current", a.optJSONObject(0).optString("url")).apply(); else prefs.edit().remove("current").apply(); }
+            }
+            @Override public String currentUrl() { return MainActivity.this.currentUrl(); }
+            @Override public void open(String url) { computersScreen.setVisibility(View.GONE); load(url, null); }
+            @Override public void addComputer() { showSetup(true); }
+            @Override public void checkUpdates() { checkForUpdate(true); refreshUi(true, null); }
+            @Override public void close() { computersScreen.setVisibility(View.GONE); if (currentUrl() == null) showSetup(false); }
+        });
+        offlineView = computersScreen;
         root.addView(offlineView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        offlineView.setVisibility(View.GONE);
     }
 
     private void showOffline(String why) {
-        String host = currentUrl() == null ? "" : Uri.parse(currentUrl()).getHost();
-        offlineDetail.setText("Make sure the computer is on with Violet running, and Tailscale is on for this phone.\n\n" + host + "\n" + why);
-        offlineView.setVisibility(View.VISIBLE);
-        offlineView.bringToFront();
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        computersScreen.showOffline(currentComputer(), why);
+    }
+
+    private void showComputers() { computersScreen.showBrowse(); }
+
+    // ---------------- Lock (fingerprint / face / PIN) ----------------
+
+    private View lockView;
+    private long wentAway = 0;
+    private boolean firstResume = true;
+
+    @Override
+    protected void onStop() { super.onStop(); wentAway = System.currentTimeMillis(); }
+
+    private void lockIfNeeded() {
+        boolean first = firstResume;
+        firstResume = false;
+        if (!AppLock.onOpen(prefs) || lockView != null) return;
+        if (!first && System.currentTimeMillis() - wentAway < 60000) return;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackgroundColor(BG);
+        box.setClickable(true);
+        box.addView(text("Violet is locked", 24, TEXT, true));
+        Button unlock = button("Unlock", true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(220), dp(52));
+        lp.topMargin = dp(26);
+        box.addView(unlock, lp);
+        Runnable ask = () -> AppLock.confirm(this, "Unlock Violet", ok -> { if (ok && lockView != null) { root.removeView(lockView); lockView = null; } });
+        unlock.setOnClickListener(v -> ask.run());
+        lockView = box;
+        root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ui.postDelayed(ask, 300);
+    }
+
+    private void showSecurity() {
+        boolean risky = AppLock.risky(prefs), open = AppLock.onOpen(prefs);
+        String[] items = {
+            "Check before risky actions: " + (risky ? "On" : "Off"),
+            "Lock Violet when it opens: " + (open ? "On" : "Off")
+        };
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Security")
+                .setMessage(null)
+                .setItems(items, (d, which) -> {
+                    String key = which == 0 ? "lockRisky" : "lockOpen";
+                    boolean now = which == 0 ? risky : open;
+                    // Turning protection off needs your fingerprint / PIN too
+                    AppLock.confirm(this, now ? "Turn this protection off" : "Turn this protection on", ok -> { if (ok) prefs.edit().putBoolean(key, !now).apply(); });
+                })
+                .setNegativeButton("Done", null)
+                .show();
     }
 
     // ---------------- Updates ----------------

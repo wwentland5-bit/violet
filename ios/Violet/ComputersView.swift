@@ -16,6 +16,9 @@ struct ComputerStatus {
     var state: State = .checking
     var name = "", os = "", version = ""
     var oldViolet = false      // answers, but too old to say its version
+    var macs: [String] = []    // how to wake it (only told to your own devices)
+    var stats = ""             // "CPU 12% · RAM 9/32 GB · 410 GB free · up 3 days"
+    var waking = false
 }
 
 enum Probe {
@@ -36,6 +39,7 @@ enum Probe {
                 s.name = j["name"] as? String ?? ""
                 s.os = j["os"] as? String ?? ""
                 s.version = j["version"] as? String ?? ""
+                s.macs = (j["wake"] as? [String: Any])?["macs"] as? [String] ?? []
                 DispatchQueue.main.async { done(s) }
                 return
             }
@@ -49,6 +53,29 @@ enum Probe {
         }.resume()
     }
 
+    /// Live stats line (Violet 4.20+), "" if not available.
+    static func stats(_ base: URL, done: @escaping (String) -> Void) {
+        session.dataTask(with: base.appendingPathComponent("api/stats")) { data, resp, _ in
+            var line = ""
+            if (resp as? HTTPURLResponse)?.statusCode == 200, let data,
+               let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { line = j["summary"] as? String ?? "" }
+            DispatchQueue.main.async { done(line) }
+        }.resume()
+    }
+
+    /// POST JSON; done(ok, error message).
+    static func post(_ base: URL, _ path: String, _ body: [String: Any], done: @escaping (Bool, String?) -> Void) {
+        var req = URLRequest(url: base.appendingPathComponent(path))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        session.dataTask(with: req) { data, resp, err in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let j = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            DispatchQueue.main.async { done(code == 200, (j?["error"] as? String) ?? err?.localizedDescription) }
+        }.resume()
+    }
+
     /// Other Violet computers this one can see on your Tailscale network.
     static func peers(_ base: URL, done: @escaping ([Computer]) -> Void) {
         session.dataTask(with: base.appendingPathComponent("api/peers")) { data, resp, _ in
@@ -56,7 +83,7 @@ enum Probe {
             if (resp as? HTTPURLResponse)?.statusCode == 200, let data,
                let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let list = j["peers"] as? [[String: Any]] {
-                for p in list {
+                for p in list where p["online"] as? Bool ?? true {
                     guard let raw = p["url"] as? String, let u = Store.normalized(raw) else { continue }
                     out.append(Computer(url: u.absoluteString, name: p["name"] as? String ?? (u.host ?? "Computer"),
                                         os: p["os"] as? String ?? "", version: p["version"] as? String))
@@ -180,7 +207,7 @@ final class ComputersView: UIView, UITableViewDataSource, UITableViewDelegate {
             return b
         }
         let hint = UILabel()
-        hint.text = "Tap a computer to open it. Swipe left to rename or remove. Computers on your Tailscale account connect without a code."
+        hint.text = "Tap a computer to open it, or to wake it when it's asleep. Swipe left to rename, remove or wake. Computers on your Tailscale account connect without a code."
         hint.numberOfLines = 0
         hint.font = .systemFont(ofSize: 13)
         hint.textColor = Theme.muted
@@ -235,8 +262,18 @@ final class ComputersView: UIView, UITableViewDataSource, UITableViewDelegate {
             if status[c.url] == nil { status[c.url] = ComputerStatus() }
             Probe.info(u) { [weak self] s in
                 guard let self else { return }
+                let wasWaking = self.status[c.url]?.waking ?? false
+                var s = s
+                s.stats = self.status[c.url]?.stats ?? ""
+                s.waking = wasWaking && s.state != .online
                 self.status[c.url] = s
-                if s.state == .online { Store.update(url: c.url, name: s.name, os: s.os, version: s.version) }
+                if s.state == .online {
+                    Store.update(url: c.url, name: s.name, os: s.os, version: s.version, macs: s.macs)
+                    if wasWaking { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+                    if !s.oldViolet {
+                        Probe.stats(u) { [weak self] line in self?.status[c.url]?.stats = line; self?.table.reloadData() }
+                    }
+                }
                 // Offline mode: it's back → open it
                 if s.state == .online, self.waitingFor == c.url, !self.isHidden {
                     self.waitingFor = nil
@@ -275,7 +312,7 @@ final class ComputersView: UIView, UITableViewDataSource, UITableViewDelegate {
         cell.textLabel?.textColor = Theme.text
         cell.textLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
         cell.detailTextLabel?.textColor = Theme.muted
-        cell.detailTextLabel?.numberOfLines = 2
+        cell.detailTextLabel?.numberOfLines = 3
         cell.tintColor = Theme.accent
 
         if ip.section == 1 {
@@ -303,9 +340,11 @@ final class ComputersView: UIView, UITableViewDataSource, UITableViewDelegate {
         else if let v = c.version, !v.isEmpty {
             bits.append("Violet \(v)" + (versionIsNewer(newestVersion, than: v) ? " (update available)" : ""))
         }
-        bits.append(s.state == .online ? "Online" : s.state == .offline ? "Offline" : "Checking…")
+        bits.append(s.waking ? "Waking up…" : s.state == .online ? "Online" : s.state == .offline ? ((c.macs ?? []).isEmpty ? "Offline" : "Asleep · tap to wake") : "Checking…")
         if c.nickname?.isEmpty == false, c.name != c.nickname { bits.append(c.name) }
-        cell.detailTextLabel?.text = bits.joined(separator: " · ")
+        var text = bits.joined(separator: " · ")
+        if s.state == .online, !s.stats.isEmpty { text += "\n" + s.stats }
+        cell.detailTextLabel?.text = text
         cell.accessoryType = c.url == Store.url?.absoluteString ? .checkmark : .none
         return cell
     }
@@ -326,7 +365,51 @@ final class ComputersView: UIView, UITableViewDataSource, UITableViewDelegate {
             return
         }
         guard !Store.computers.isEmpty else { onAdd?(); return }
-        onOpen?(Store.computers[ip.row])
+        let c = Store.computers[ip.row]
+        // Asleep and we know how to wake it → offer that
+        if status[c.url]?.state == .offline, !(c.macs ?? []).isEmpty {
+            let a = UIAlertController(title: "\(c.display) is asleep or off", message: "Wake it up? Another Violet computer on the same home network sends the wake-up signal.", preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            a.addAction(UIAlertAction(title: "Wake it", style: .default) { [weak self] _ in self?.wake(c, thenOpen: true) })
+            presenter?.present(a, animated: true)
+            return
+        }
+        onOpen?(c)
+    }
+
+    /// Ask every awake computer to send the wake-up signal for this one.
+    private func wake(_ c: Computer, thenOpen: Bool) {
+        let relays = Store.computers.filter { $0.url != c.url && status[$0.url]?.state == .online && status[$0.url]?.oldViolet == false }
+        guard !relays.isEmpty else {
+            let a = UIAlertController(title: "No computer to send it", message: "Waking needs another computer with Violet 4.20 or newer that's on, on the same home network as \(c.display). (Wake-on-LAN must also be turned on in its BIOS.)", preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "OK", style: .default))
+            presenter?.present(a, animated: true)
+            return
+        }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        status[c.url]?.waking = true
+        if thenOpen { waitingFor = c.url }
+        table.reloadData()
+        let host = URL(string: c.url)?.host ?? ""
+        var anyOK = false, left = relays.count
+        for r in relays {
+            guard let u = URL(string: r.url) else { left -= 1; continue }
+            Probe.post(u, "api/wake", ["host": host, "macs": c.macs ?? []]) { [weak self] ok, err in
+                anyOK = anyOK || ok
+                left -= 1
+                if left == 0, !anyOK {
+                    self?.status[c.url]?.waking = false
+                    self?.table.reloadData()
+                    let a = UIAlertController(title: "Couldn't send the wake-up signal", message: err ?? "Try again.", preferredStyle: .alert)
+                    a.addAction(UIAlertAction(title: "OK", style: .default))
+                    self?.presenter?.present(a, animated: true)
+                }
+            }
+        }
+        // Stop showing "Waking up…" after 2 minutes if it never came
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in
+            if self?.status[c.url]?.waking == true { self?.status[c.url]?.waking = false; self?.table.reloadData() }
+        }
     }
 
     func tableView(_ t: UITableView, trailingSwipeActionsConfigurationForRowAt ip: IndexPath) -> UISwipeActionsConfiguration? {
@@ -339,7 +422,13 @@ final class ComputersView: UIView, UITableViewDataSource, UITableViewDelegate {
             self?.askRename(c); done(true)
         }
         rename.backgroundColor = Theme.accent.withAlphaComponent(0.8)
-        return UISwipeActionsConfiguration(actions: [remove, rename])
+        var actions = [remove, rename]
+        if status[c.url]?.state == .offline, !(c.macs ?? []).isEmpty {
+            let wakeAction = UIContextualAction(style: .normal, title: "Wake") { [weak self] _, _, done in self?.wake(c, thenOpen: false); done(true) }
+            wakeAction.backgroundColor = .systemGreen
+            actions.append(wakeAction)
+        }
+        return UISwipeActionsConfiguration(actions: actions)
     }
 
     private func askRename(_ c: Computer) {

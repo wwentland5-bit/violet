@@ -1,2 +1,6 @@
-- Phone screens now update without the computer: the iPhone app (1.6.0) and Android app (1.1.0) download the newest phone screens from GitHub and use them with any computer, even one on an older Violet
-- Each release now includes violet-phone.html for the apps
+- Wake a sleeping computer from your phone: tap it in Your computers (needs Wake-on-LAN on in that computer's BIOS and another Violet computer awake on the same home network)
+- Live stats: CPU, memory, disk, uptime (and GPU / CPU temperature where the computer reports them) in the phone's control center and computers list
+- Your computers work together: tell Violet "restart the server", "wake the gaming PC", "how busy is my laptop" or "ask the server if the download finished"
+- New setting: "Let my other computers control this one" (Settings → Phone & calls), only from your own Tailscale account
+- Phone apps: Face ID / fingerprint check before restart, shut down, sleep, lock and screen control, plus optional app lock (⚙ → Security)
+- Android app gets the full Your computers screen

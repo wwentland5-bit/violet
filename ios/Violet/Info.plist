@@ -40,6 +40,7 @@
     <string>UIInterfaceOrientationLandscapeLeft</string>
     <string>UIInterfaceOrientationLandscapeRight</string>
   </array>
+  <key>NSFaceIDUsageDescription</key><string>Violet asks for Face ID before restarting, shutting down or controlling your computers.</string>
   <key>NSMicrophoneUsageDescription</key><string>Violet listens when you talk to it.</string>
   <key>NSCameraUsageDescription</key><string>Take a photo to send to Violet.</string>
   <key>NSPhotoLibraryUsageDescription</key><string>Pick a photo to send to Violet.</string>
