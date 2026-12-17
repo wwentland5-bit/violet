@@ -1446,6 +1446,13 @@ body.hud .dash-state { margin-top: 48px; }
    condensed numerals. Colors come from the theme's --accent /
    --accent-2 so every theme gets its own HUD.
    ============================================================ */
+body.hud-on, .hud-mode {
+  --hud-a: var(--accent, #b388ff);
+  --hud-b: var(--accent-2, #ffc46b);
+  --hud-line: color-mix(in srgb, var(--hud-a) 38%, transparent);
+  --hud-dim: color-mix(in srgb, var(--hud-a) 14%, transparent);
+  --hud-muted: color-mix(in srgb, #eef0ff 58%, transparent);
+}
 .hud-mode {
   --hud-a: var(--accent, #b388ff);
   --hud-b: var(--accent-2, #ffc46b);
@@ -1569,14 +1576,72 @@ body.hud .dash-state { margin-top: 48px; }
   .hud-meter em { transition: none; }
 }
 
+/* ---------- HUD board: the real widget board, placed in the HUD ---------- */
+.hud-board-slot { grid-area: board; display: none; min-height: 0; position: relative;
+  background:
+    linear-gradient(var(--hud-a), var(--hud-a)) 0 0 / 18px 1px no-repeat,
+    linear-gradient(var(--hud-a), var(--hud-a)) 0 0 / 1px 18px no-repeat,
+    linear-gradient(var(--hud-a), var(--hud-a)) 100% 0 / 18px 1px no-repeat,
+    linear-gradient(var(--hud-a), var(--hud-a)) 100% 0 / 1px 18px no-repeat,
+    linear-gradient(var(--hud-a), var(--hud-a)) 0 100% / 18px 1px no-repeat,
+    linear-gradient(var(--hud-a), var(--hud-a)) 0 100% / 1px 18px no-repeat,
+    linear-gradient(var(--hud-a), var(--hud-a)) 100% 100% / 18px 1px no-repeat,
+    linear-gradient(var(--hud-a), var(--hud-a)) 100% 100% / 1px 18px no-repeat,
+    rgba(8, 10, 22, .35);
+}
+.hud-board-label { position: absolute; top: -9px; left: 24px; padding: 0 8px; background: #05060c; font-size: 13px; font-weight: 600; letter-spacing: .08em; color: var(--hud-a); z-index: 1; }
+.hud-board-label small { color: var(--hud-muted); font-weight: 400; letter-spacing: 0; margin-left: 4px; }
+.hud-mode.with-board .hud-board-slot { display: block; }
+.hud-mode.with-board {
+  grid-template-columns: minmax(230px, 280px) minmax(300px, .8fr) minmax(380px, 1.35fr);
+  grid-template-areas: "head head head" "left center board" "right center board" "foot foot foot";
+}
+.hud-mode.with-board { grid-template-rows: auto minmax(0, max-content) minmax(0, 1fr) auto; }
+.hud-mode.with-board .hud-panel { align-self: stretch; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.hud-mode.with-board .hud-panel::-webkit-scrollbar { display: none; }
+/* shorter screens (laptops): tighter panels */
+@media (max-height: 880px) {
+  .hud-mode.with-board { gap: 12px 24px; padding: 16px 24px 18px; }
+  .hud-mode.with-board .hud-panel { padding: 14px 16px 12px; }
+  .hud-mode.with-board .hud-meter { margin-bottom: 9px; row-gap: 3px; }
+  .hud-mode.with-board .hud-meter b { font-size: 18px; }
+  .hud-mode.with-board .hud-meter small { display: none; }
+  .hud-mode.with-board .hud-facts div:last-child { display: none; }
+  .hud-mode.with-board .hud-panel h4:not(:first-child) { margin-top: 14px; }
+  .hud-mode.with-board .hud-clock b { font-size: 32px; }
+  .hud-mode.with-board .hud-cap p { font-size: 15px; }
+}
+.hud-mode.with-board .hud-log { display: none; }
+.hud-mode.with-board .hud-core { width: min(54vh, 100%); }
+/* the board itself while it sits in the HUD */
+body.hud-on .dash-board.in-hud { position: fixed; z-index: 902; overflow: auto; padding: 18px 16px 16px; box-sizing: border-box; scrollbar-width: thin; }
+body.hud-on .dash-board.in-hud .widget-card {
+  background: rgba(8, 10, 24, .82) !important; backdrop-filter: blur(6px);
+  border: 1px solid var(--hud-line) !important; border-radius: 2px !important; box-shadow: 0 0 0 1px rgba(0,0,0,.4), 0 0 24px color-mix(in srgb, var(--hud-a) 10%, transparent) !important;
+  color: #eef0ff; font-family: Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif;
+}
+body.hud-on .dash-board.in-hud .w-head { border-bottom: 1px solid var(--hud-dim); }
+body.hud-on .dash-board.in-hud .w-title { letter-spacing: .04em; }
+body.hud-on .dash-board.in-hud .w-icon { color: var(--hud-a); }
+body.hud-on .dash-board.in-hud .tr-fg { stroke: var(--hud-b); }
+body.hud-on .dash-board.in-hud .tr-time { font-variant-numeric: tabular-nums; }
+body.hud-on .dash-board.in-hud .dash-empty { color: var(--hud-muted); background: none; border: 0; }
+body.hud-on .dash-board.in-hud .dash-empty span { border: 1px solid var(--hud-line); border-radius: 2px; background: transparent; }
+@media (max-width: 1180px) {
+  .hud-mode.with-board { grid-template-columns: minmax(220px, 260px) 1fr; grid-template-rows: auto auto auto minmax(380px, 50vh) auto;
+    grid-template-areas: "head head" "left center" "right center" "board board" "foot foot"; overflow-y: auto; }
+  .hud-mode.with-board .hud-core { width: min(46vh, 100%); }
+}
+
 /* small windows: core first, panels underneath (simple column that scrolls) */
 @media (max-width: 980px) {
-  .hud-mode { display: flex; flex-direction: column; overflow-y: auto; gap: 16px; padding: 16px; }
+  .hud-mode, .hud-mode.with-board { display: flex; flex-direction: column; overflow-y: auto; gap: 16px; padding: 16px; }
   .hud-head { order: 0; flex: none; }
   .hud-center { order: 1; flex: none; display: flex; flex-direction: column; align-items: center; }
   .hud-core { width: min(56vh, 86vw, 520px); }
-  .hud-left { order: 2; flex: none; align-self: stretch; }
-  .hud-right { order: 3; flex: none; align-self: stretch; }
-  .hud-foot { order: 4; flex: none; grid-template-columns: 1fr; gap: 12px; }
+  .hud-board-slot { order: 2; flex: none; height: 60vh; align-self: stretch; }
+  .hud-left { order: 3; flex: none; align-self: stretch; }
+  .hud-right { order: 4; flex: none; align-self: stretch; }
+  .hud-foot { order: 5; flex: none; grid-template-columns: 1fr; gap: 12px; }
   .hud-clock small, .hud-log { display: none; }
 }

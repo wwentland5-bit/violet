@@ -690,8 +690,6 @@
   <script src="v7.js"></script>
   <script src="qr.js"></script>
   <script src="v8.js"></script>
-  <script src="hud-reactor.js"></script>
-  <script src="hud.js"></script>
   <!-- HUD mode: full-window heads-up display around the voice core -->
   <section class="hud-mode" id="hud-mode" hidden aria-label="HUD mode">
     <header class="hud-head">
@@ -738,6 +736,10 @@
       <div class="hud-upnext" id="hud-upnext">Nothing scheduled</div>
     </aside>
 
+    <div class="hud-board-slot" id="hud-board-slot" aria-hidden="true">
+      <span class="hud-board-label">Board <small id="hud-board-n"></small></span>
+    </div>
+
     <footer class="hud-foot">
       <div class="hud-cap you"><span>You</span><p id="hud-cap-you"></p></div>
       <div class="hud-cap violet"><span id="hud-cap-name">Violet</span><p id="hud-cap-violet"></p></div>
@@ -759,5 +761,7 @@
       </div>
     </div>
   </div>
+  <script src="hud-reactor.js"></script>
+  <script src="hud.js"></script>
 </body>
 </html>

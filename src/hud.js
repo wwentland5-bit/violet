@@ -91,6 +91,9 @@
     el('hud-hint').textContent = HINT[st];
     const copy = (from, to) => { const f = el(from); if (f && el(to).textContent !== f.textContent) el(to).textContent = f.textContent; };
     copy('hud-phone', 'hud-phone-link'); copy('hud-mic', 'hud-mic-state'); copy('hud-board', 'hud-board-count');
+    const n = document.querySelectorAll('#dash-grid .widget-card').length;
+    const nt = n ? `· ${n} widget${n === 1 ? '' : 's'}` : '· say "show me…" to add one';
+    if (el('hud-board-n').textContent !== nt) el('hud-board-n').textContent = nt;
     copy('cap-you', 'hud-cap-you'); copy('cap-violet', 'hud-cap-violet');
     const chips = [...document.querySelectorAll('#dash-reminders .rem-chip')].slice(0, 3)
       .map(c => [...c.querySelectorAll('span')].map(s => s.textContent).join('  ·  '));
@@ -122,11 +125,43 @@
     }, 22);
   }
 
+  // ---------- The widget board inside the HUD ----------
+  // The real board (same widgets, still draggable, Violet still adds/moves them) is
+  // pinned over the HUD's Board frame. It isn't moved in the page, so videos and
+  // websites keep playing. The HUD lives inside the dashboard so both share one layer.
+  const board = document.querySelector('.dash-board');
+  const slot = el('hud-board-slot');
+  let slotObs = null;
+  function placeBoard() {
+    if (hud.hidden || !board) return;
+    const r = slot.getBoundingClientRect();
+    Object.assign(board.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  }
+  function boardIn() {
+    if (!board) return;
+    hud.classList.add('with-board');
+    board.classList.add('in-hud');
+    placeBoard();
+    if (!slotObs) { slotObs = new ResizeObserver(placeBoard); slotObs.observe(slot); }
+    window.addEventListener('resize', placeBoard);
+    hud.addEventListener('scroll', placeBoard, { passive: true });
+  }
+  function boardOut() {
+    if (!board) return;
+    board.classList.remove('in-hud');
+    Object.assign(board.style, { left: '', top: '', width: '', height: '' });
+    window.removeEventListener('resize', placeBoard);
+    hud.removeEventListener('scroll', placeBoard);
+  }
+
   function open() {
     if (!hud.hidden) return;
     if (window.dashActive !== true && typeof openDashboard === 'function') openDashboard();
+    const dv = document.getElementById('dashboard-view');
+    if (dv && hud.parentElement !== dv) dv.append(hud);
     hud.hidden = false;
     document.body.classList.add('hud-on');
+    boardIn();
     el('hud-cap-name').textContent = S().assistantName || 'Violet';
     el('hud-name').textContent = (S().assistantName || 'Violet').toUpperCase();
     if (!reactor) reactor = HudReactor(el('hud-canvas'), () => ({
@@ -145,6 +180,7 @@
     if (hud.hidden) return;
     hud.hidden = true;
     document.body.classList.remove('hud-on');
+    boardOut();
     if (reactor) reactor.stop();
     clearTimeout(statsTimer); clearTimeout(compTimer); clearTimeout(tickTimer); clearInterval(logTimer);
     try { window.violet.settings.set({ dashHud: false }); } catch { }

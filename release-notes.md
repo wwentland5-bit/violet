@@ -1,3 +1,3 @@
-- New: HUD mode. A full-screen heads-up display with a live animated core, this computer's stats, your other computers, reminders and live captions. Open it with ◎ HUD on the dashboard or Ctrl+Shift+H
-- New: phone HUD. In Talk mode, tap "HUD" for the same full-screen core with the computer's live stats
-- Backups can now be locked with a passcode (Settings → General → Backup). Violet makes the passcode and shows it once. Locked backups can't be opened or secretly changed without it
+- HUD mode now shows your widget board: timers, lists, notes, articles, videos and websites sit in a Board panel right in the HUD, still live, draggable, and controlled by voice
+- Fixed: HUD mode could fail to open in 4.22.0
+- HUD fits laptop screens better (compact panels on shorter screens)
