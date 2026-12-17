@@ -7,7 +7,7 @@
 // ============================================================
 const {
   app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain,
-  screen, nativeImage, dialog, shell, session, clipboard, Notification, powerSaveBlocker } = require('electron');
+  screen, nativeImage, dialog, shell, session, clipboard, Notification, powerSaveBlocker, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -164,6 +164,8 @@ const DEFAULT_SETTINGS = {
   backupAuto: true,               // weekly backup of everything on GitHub to Documents/Violet Backups
   backupInstallers: false,        // also save the Windows / Mac / Linux installers (~450 MB)
   backupDir: '',                  // empty = Documents/Violet Backups
+  backupLock: false,              // lock backups with a passcode (made by Violet, shown once)
+  backupPasscodeEnc: '',          // that passcode, encrypted by the OS (safeStorage); never sent anywhere
   lastBackup: null,
   fleetAllow: true,               // my other computers (same Tailscale account) may control this one
   knownComputers: {},             // other Violet computers seen on Tailscale (for wake + "restart the server")
@@ -236,7 +238,23 @@ let screenShare = null; // phone sees / controls this PC
 let setSettingsFn = null; // applies a settings change (PC screen or phone)
 let updater = null;
 let backup = null;
-const { Backup } = require('./backup');
+const { Backup, newPasscode, cleanPasscode, unlockFile, EXT: BACKUP_EXT } = require('./backup');
+
+// The backup passcode is kept encrypted by the OS (Windows DPAPI / macOS Keychain / Linux keyring)
+function storePasscode(code) {
+  settings.backupPasscodeEnc = safeStorage.isEncryptionAvailable()
+    ? 'os:' + safeStorage.encryptString(code).toString('base64')
+    : 'plain:' + Buffer.from(code).toString('base64');   // no keyring on this Linux desktop
+  saveSettings();
+}
+function readPasscode() {
+  const v = settings.backupPasscodeEnc || '';
+  try {
+    if (v.startsWith('os:')) return safeStorage.decryptString(Buffer.from(v.slice(3), 'base64'));
+    if (v.startsWith('plain:')) return Buffer.from(v.slice(6), 'base64').toString();
+  } catch { }
+  return null;
+}
 let whatsNew = null;   // {version, notes} shown once after an update
 let embedsReady = false;
 let boundsTimer = null;
@@ -1610,8 +1628,48 @@ function setupIpc() {
   ipcMain.handle('themes:import-path', (_e, filePath) => importTheme(filePath));
   ipcMain.handle('themes:open-folder', () => shell.openPath(THEMES_DIR));
 
+  // ---- HUD mode data ----
+  ipcMain.handle('system:stats', async () => {
+    const st = await statsMod.read();
+    return { ...st, summary: statsMod.summary(st), host: require('os').hostname(), os: ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux' })[process.platform] };
+  });
+  ipcMain.handle('system:computers', async () => { try { return await fleet.list(); } catch { return []; } });
+
   // ---- Backup ----
-  ipcMain.handle('backup:info', () => ({ dir: backup ? backup.dir() : '', list: backup ? backup.list() : [], running: !!(backup && backup.running), last: settings.lastBackup }));
+  ipcMain.handle('backup:info', () => ({ dir: backup ? backup.dir() : '', list: backup ? backup.list() : [], running: !!(backup && backup.running), last: settings.lastBackup,
+    locked: !!(settings.backupLock && readPasscode()), osProtected: String(settings.backupPasscodeEnc || '').startsWith('os:') }));
+  // Make a NEW passcode: returned once so the screen can show it; afterwards only typing it proves you know it
+  ipcMain.handle('backup:new-passcode', async (_e, current) => {
+    const old = readPasscode();
+    if (settings.backupLock && old && cleanPasscode(current) !== cleanPasscode(old)) return { ok: false, error: 'Type your current passcode first.' };
+    const code = newPasscode();
+    storePasscode(code);
+    settings.backupLock = true;
+    saveSettings();
+    send('settings:changed', settings);
+    return { ok: true, code };
+  });
+  ipcMain.handle('backup:lock-off', async (_e, current) => {
+    const old = readPasscode();
+    if (old && cleanPasscode(current) !== cleanPasscode(old)) return { ok: false, error: 'Wrong passcode.' };
+    settings.backupLock = false;
+    settings.backupPasscodeEnc = '';
+    saveSettings();
+    send('settings:changed', settings);
+    return { ok: true };
+  });
+  ipcMain.handle('backup:pick-locked', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Pick a locked backup', defaultPath: backup.dir(), properties: ['openFile'], filters: [{ name: 'Violet backup', extensions: [BACKUP_EXT.slice(1)] }] });
+    return r.canceled ? null : r.filePaths[0];
+  });
+  ipcMain.handle('backup:unlock', async (_e, file, code) => {
+    try {
+      if (!String(file || '').endsWith(BACKUP_EXT) || !fs.existsSync(file)) return { ok: false, error: 'Pick a .violetbackup file.' };
+      const out = await unlockFile(file, code, file.slice(0, -BACKUP_EXT.length) + ' (unlocked)');
+      shell.openPath(out);
+      return { ok: true, path: out };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
   ipcMain.handle('backup:run', async () => {
     try { const r = await backup.run({ quiet: false }); return { ok: true, ...r }; }
     catch (err) { return { ok: false, error: err.message }; }
@@ -1864,6 +1922,7 @@ if (!app.requestSingleInstanceLock()) {
       getSettings: () => settings, saveSettings,
       getRepo: () => (updater && updater.repo()) || { owner: 'wwentland5-bit', repo: 'violet' },
       defaultDir: path.join(app.getPath('documents'), 'Violet Backups'),
+      getPasscode: () => (settings.backupLock ? readPasscode() : null),
       onProgress: (st) => {
         send('backup:progress', st);
         if (st.done && !st.quiet) new Notification({ title: 'Violet backup done', body: st.text }).show();

@@ -89,6 +89,7 @@
             <div class="dash-title"><b>Dashboard</b><span>Talk, and Violet puts things here</span></div>
             <div class="spacer"></div>
             <label class="toggle" title="After Violet answers, it listens again automatically"><input type="checkbox" id="dash-handsfree"><span>Hands-free</span></label>
+            <button class="btn small" id="dash-hud" title="Full-screen HUD (Ctrl+Shift+H)">◎ HUD</button>
             <button class="btn small" id="dash-briefing" title="Weather, headlines and your reminders">☀ Briefing</button>
             <button class="btn ghost small" id="dash-tidy" title="Line all widgets up neatly">Tidy up</button>
             <button class="btn ghost small" id="dash-clear">Clear widgets</button>
@@ -390,6 +391,13 @@
           <p class="hint">Saves all of Violet's code plus the newest iPhone and Android apps on this computer, in case anything happens to GitHub. <span id="bk-where"></span></p>
           <label class="toggle"><input type="checkbox" id="set-backupauto"><span>Back up by itself once a week (keeps the newest 5)</span></label>
           <label class="toggle"><input type="checkbox" id="set-backupinstallers"><span>Also save the Windows, Mac and Linux installers (about 450 MB per backup)</span></label>
+          <div class="bk-lock-row">
+            <span id="bk-lock-state">Backups are not locked.</span>
+            <button class="btn ghost small" id="btn-bk-lock">Lock with a passcode</button>
+            <button class="btn ghost small" id="btn-bk-newcode" hidden>New passcode</button>
+            <button class="btn ghost small" id="btn-bk-unlockoff" hidden>Stop locking</button>
+            <button class="btn ghost small" id="btn-bk-unlock">Unlock a backup…</button>
+          </div>
           <div class="row-buttons">
             <button class="btn small" id="btn-bk-run">Back up now</button>
             <button class="btn ghost small" id="btn-bk-open">Open backups</button>
@@ -682,5 +690,74 @@
   <script src="v7.js"></script>
   <script src="qr.js"></script>
   <script src="v8.js"></script>
+  <script src="hud-reactor.js"></script>
+  <script src="hud.js"></script>
+  <!-- HUD mode: full-window heads-up display around the voice core -->
+  <section class="hud-mode" id="hud-mode" hidden aria-label="HUD mode">
+    <header class="hud-head">
+      <div class="hud-id">
+        <b class="hud-wordmark" id="hud-name">VIOLET</b>
+        <span class="hud-online"><i></i><span id="hud-online-text">Online</span></span>
+      </div>
+      <div class="hud-clock"><b id="hud-clock-time">--:--</b><span id="hud-clock-sec">--</span><small id="hud-clock-date"></small></div>
+      <div class="hud-head-actions">
+        <button class="hud-btn" id="hud-to-board" title="Back to the board (Esc)">Board</button>
+        <button class="hud-btn icon" id="hud-close" title="Close HUD (Esc)" aria-label="Close HUD"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </header>
+
+    <aside class="hud-panel hud-left" aria-label="This computer">
+      <h4>This computer <span id="hud-host"></span></h4>
+      <div class="hud-meter" data-k="cpu"><span>CPU</span><b id="hud-cpu">--</b><i><em id="hud-cpu-bar"></em></i><small id="hud-cpu-sub"></small></div>
+      <div class="hud-meter" data-k="mem"><span>Memory</span><b id="hud-mem">--</b><i><em id="hud-mem-bar"></em></i><small id="hud-mem-sub"></small></div>
+      <div class="hud-meter" data-k="disk"><span>Disk</span><b id="hud-disk">--</b><i><em id="hud-disk-bar"></em></i><small id="hud-disk-sub"></small></div>
+      <div class="hud-meter" data-k="gpu" id="hud-gpu-row" hidden><span>GPU</span><b id="hud-gpu">--</b><i><em id="hud-gpu-bar"></em></i><small id="hud-gpu-sub"></small></div>
+      <dl class="hud-facts">
+        <div><dt>Uptime</dt><dd id="hud-uptime">--</dd></div>
+        <div><dt>Processor</dt><dd id="hud-cpumodel">--</dd></div>
+      </dl>
+      <pre class="hud-log" id="hud-log" aria-hidden="true"></pre>
+    </aside>
+
+    <div class="hud-center">
+      <button class="hud-core" id="hud-core" title="Tap to talk" aria-label="Talk to Violet"><canvas id="hud-canvas"></canvas></button>
+      <div class="hud-state" id="hud-state">Standing by</div>
+      <div class="hud-hint" id="hud-hint">Click the core or press Space to talk</div>
+    </div>
+
+    <aside class="hud-panel hud-right" aria-label="Links">
+      <h4>Links</h4>
+      <dl class="hud-facts">
+        <div><dt>Phone</dt><dd id="hud-phone-link">--</dd></div>
+        <div><dt>Microphone</dt><dd id="hud-mic-state">Standby</dd></div>
+        <div><dt>Board</dt><dd id="hud-board-count">--</dd></div>
+      </dl>
+      <h4>Your computers</h4>
+      <ul class="hud-computers" id="hud-computers"><li class="muted">Looking…</li></ul>
+      <h4>Coming up</h4>
+      <div class="hud-upnext" id="hud-upnext">Nothing scheduled</div>
+    </aside>
+
+    <footer class="hud-foot">
+      <div class="hud-cap you"><span>You</span><p id="hud-cap-you"></p></div>
+      <div class="hud-cap violet"><span id="hud-cap-name">Violet</span><p id="hud-cap-violet"></p></div>
+    </footer>
+  </section>
+
+  <!-- Backup passcode dialog -->
+  <div class="bk-modal" id="bk-modal" hidden>
+    <div class="bk-dialog" role="dialog" aria-modal="true" aria-labelledby="bk-m-title">
+      <h3 id="bk-m-title">Your backup passcode</h3>
+      <p id="bk-m-text"></p>
+      <div class="bk-code" id="bk-m-code"></div>
+      <input type="text" id="bk-m-input" class="bk-input" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" spellcheck="false" autocomplete="off">
+      <p class="bk-m-err" id="bk-m-err"></p>
+      <div class="row-buttons">
+        <button class="btn ghost small" id="bk-m-cancel">Cancel</button>
+        <button class="btn ghost small" id="bk-m-copy">Copy</button>
+        <button class="btn small" id="bk-m-ok">OK</button>
+      </div>
+    </div>
+  </div>
 </body>
 </html>

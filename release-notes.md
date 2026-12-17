@@ -1,3 +1,3 @@
-- New: Backup of everything on GitHub (Settings → General → Backup). Saves all of Violet's code plus the newest iPhone and Android apps to Documents/Violet Backups
-- Runs by itself once a week and keeps the newest 5; "Back up now" any time
-- Optional: also save the Windows, Mac and Linux installers
+- New: HUD mode. A full-screen heads-up display with a live animated core, this computer's stats, your other computers, reminders and live captions. Open it with ◎ HUD on the dashboard or Ctrl+Shift+H
+- New: phone HUD. In Talk mode, tap "HUD" for the same full-screen core with the computer's live stats
+- Backups can now be locked with a passcode (Settings → General → Backup). Violet makes the passcode and shows it once. Locked backups can't be opened or secretly changed without it

@@ -51,10 +51,36 @@
 
     <main class="messages" id="messages" aria-live="polite"></main>
 
+    <!-- HUD: full-screen voice core (open from Talk mode) -->
+    <section class="mhud" id="mhud" hidden aria-label="HUD">
+      <div class="mhud-top">
+        <div><b id="mhud-name">VIOLET</b><span id="mhud-pc">Connected</span></div>
+        <div class="mhud-clock"><b id="mhud-time">--:--</b><span id="mhud-date"></span></div>
+      </div>
+      <button class="mhud-core" id="mhud-core" aria-label="Talk"><canvas id="mhud-canvas"></canvas></button>
+      <div class="mhud-state" id="mhud-state">Standing by</div>
+      <div class="mhud-hint" id="mhud-hint">Tap the core to talk</div>
+      <div class="mhud-stats" id="mhud-stats">
+        <div><span>CPU</span><b id="mhud-cpu">--</b></div>
+        <div><span>Memory</span><b id="mhud-mem">--</b></div>
+        <div><span>Disk free</span><b id="mhud-disk">--</b></div>
+        <div><span>Up</span><b id="mhud-up">--</b></div>
+      </div>
+      <div class="mhud-caps">
+        <p class="you" id="mhud-you"></p>
+        <p class="violet" id="mhud-violet"></p>
+      </div>
+      <div class="mhud-actions">
+        <button type="button" id="mhud-end">End talk</button>
+        <button type="button" id="mhud-close">Close HUD</button>
+      </div>
+    </section>
+
     <footer class="composer">
       <div class="listen-hint" id="listen-hint" hidden>Listening… tap to send</div>
       <div class="talk-bar" id="talk-bar" hidden>
         <span class="talk-dot" aria-hidden="true"></span><span id="talk-state">Talk mode</span>
+        <button type="button" id="btn-talk-hud">HUD</button>
         <button type="button" id="btn-talk-end">End</button>
       </div>
       <form id="send-form" class="input-row">
@@ -200,5 +226,7 @@
   <script src="screen.js"></script>
   <script src="personalize.js"></script>
   <script src="remote-control.js"></script>
+  <script src="hud-reactor.js"></script>
+  <script src="hud.js"></script>
 </body>
 </html>

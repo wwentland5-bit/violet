@@ -14,8 +14,116 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 
+const crypto = require('crypto');
+const os = require('os');
+
 const PREFIX = 'Violet backup ';
 const KEEP = 5;
+const EXT = '.violetbackup';
+
+// ---------- Passcode lock ----------
+// A locked backup is ONE file: "VIOLETBK1\n" + salt(16) + iv(12) + check(16) + AES-256-GCM data + tag(16).
+// The key comes from your passcode through scrypt (slow on purpose, so guessing is slow).
+// GCM also proves nothing was changed: a tampered backup refuses to unlock.
+const MAGIC = Buffer.from('VIOLETBK1\n');
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // no 0/O or 1/I mix-ups
+
+/** New passcode like K7QM-3XPD-9RWA-HT2C-5NBE (100 bits). */
+function newPasscode() {
+  const groups = [];
+  for (let g = 0; g < 5; g++) { let t = ''; for (let i = 0; i < 4; i++) t += ALPHABET[crypto.randomInt(ALPHABET.length)]; groups.push(t); }
+  return groups.join('-');
+}
+/** People type it with or without dashes, any case. */
+function cleanPasscode(code) { return String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function keyFrom(code, salt) { return crypto.scryptSync(cleanPasscode(code), salt, 32, { N: 1 << 15, r: 8, p: 1, maxmem: 96 * 1024 * 1024 }); }
+function keyCheck(key) { return crypto.createHash('sha256').update(key).update('violet-backup-check').digest().subarray(0, 16); }
+
+function walkFiles(dir, pre = '') {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walkFiles(path.join(dir, e.name), pre + e.name + '/') : [pre + e.name]);
+}
+
+function writeAll(out, buf) { return new Promise((res) => { if (out.write(buf)) res(); else out.once('drain', res); }); }
+
+/** Pack every file in `dir` into one locked file. */
+async function lockFolder(dir, file, code) {
+  const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12);
+  const key = keyFrom(code, salt);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const tmp = file + '.part';
+  const out = fs.createWriteStream(tmp);
+  await writeAll(out, Buffer.concat([MAGIC, salt, iv, keyCheck(key)]));
+  for (const rel of walkFiles(dir)) {
+    const name = Buffer.from(rel, 'utf8');
+    const head = Buffer.alloc(2 + name.length + 8);
+    head.writeUInt16BE(name.length, 0); name.copy(head, 2);
+    head.writeBigUInt64BE(BigInt(fs.statSync(path.join(dir, rel)).size), 2 + name.length);
+    await writeAll(out, cipher.update(head));
+    for await (const chunk of fs.createReadStream(path.join(dir, rel))) await writeAll(out, cipher.update(chunk));
+  }
+  await writeAll(out, cipher.update(Buffer.alloc(2)));          // end marker
+  await writeAll(out, cipher.final());
+  await writeAll(out, cipher.getAuthTag());
+  await new Promise((res, rej) => { out.end(res); out.on('error', rej); });
+  fs.renameSync(tmp, file);
+}
+
+/** Unlock a .violetbackup into a new folder. Wrong passcode or changed file → error, nothing left behind. */
+async function unlockFile(file, code, outDir) {
+  const size = fs.statSync(file).size;
+  const fd = fs.openSync(file, 'r');
+  const head = Buffer.alloc(MAGIC.length + 44), tag = Buffer.alloc(16);
+  fs.readSync(fd, head, 0, head.length, 0);
+  fs.readSync(fd, tag, 0, 16, size - 16);
+  fs.closeSync(fd);
+  if (!head.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error('That isn\'t a Violet backup file.');
+  const salt = head.subarray(MAGIC.length, MAGIC.length + 16), iv = head.subarray(MAGIC.length + 16, MAGIC.length + 28);
+  const key = keyFrom(code, salt);
+  if (!crypto.timingSafeEqual(keyCheck(key), head.subarray(MAGIC.length + 28, MAGIC.length + 44))) throw new Error('Wrong passcode.');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(tag);
+  const tmpDir = outDir + '.part';
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  fs.mkdirSync(tmpDir, { recursive: true });
+  // Tiny state machine over the decrypted stream: [nameLen][name][size][bytes]... [0]
+  let buf = Buffer.alloc(0), cur = null, left = 0n, finished = false;
+  const feed = (data) => {
+    buf = Buffer.concat([buf, data]);
+    for (;;) {
+      if (cur) {
+        if (!buf.length) return;
+        const take = Number(left < BigInt(buf.length) ? left : BigInt(buf.length));
+        fs.writeSync(cur, buf.subarray(0, take)); buf = buf.subarray(take); left -= BigInt(take);
+        if (left === 0n) { fs.closeSync(cur); cur = null; } else return;
+      }
+      if (finished || buf.length < 2) return;
+      const n = buf.readUInt16BE(0);
+      if (n === 0) { finished = true; return; }
+      if (buf.length < 2 + n + 8) return;
+      const rel = buf.subarray(2, 2 + n).toString('utf8');
+      if (rel.includes('..') || path.isAbsolute(rel) || /[:\\]/.test(rel)) throw new Error('Damaged backup (bad file name).');
+      left = buf.readBigUInt64BE(2 + n);
+      buf = buf.subarray(2 + n + 8);
+      const dest = path.join(tmpDir, rel);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      cur = fs.openSync(dest, 'w');
+      if (left === 0n) { fs.closeSync(cur); cur = null; }
+    }
+  };
+  try {
+    const stream = fs.createReadStream(file, { start: MAGIC.length + 44, end: size - 17 });
+    for await (const chunk of stream) feed(decipher.update(chunk));
+    feed(decipher.final());                       // throws if anything was changed
+    if (!finished) throw new Error('The backup file is incomplete.');
+  } catch (err) {
+    if (cur) try { fs.closeSync(cur); } catch { }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    throw /auth|unsupported state/i.test(err.message) ? new Error('This backup was changed or damaged, so it won\'t unlock.') : err;
+  }
+  fs.rmSync(outDir, { recursive: true, force: true });
+  fs.renameSync(tmpDir, outDir);
+  return outDir;
+}
 
 /** GET with redirects, streamed to a file. onBytes(done, total). */
 function download(url, file, onBytes, hops = 0) {
@@ -75,7 +183,7 @@ class Backup {
   list() {
     try {
       return fs.readdirSync(this.dir(), { withFileTypes: true })
-        .filter(e => e.isDirectory() && e.name.startsWith(PREFIX)).map(e => e.name).sort().reverse();
+        .filter(e => e.name.startsWith(PREFIX) && !e.name.includes('(unlocked)') && (e.isDirectory() || e.name.endsWith(EXT))).map(e => e.name).sort().reverse();
     } catch { return []; }
   }
 
@@ -86,7 +194,11 @@ class Backup {
     this.running = true;
     const say = (text, pct) => this.onProgress({ running: true, text, pct, quiet });
     const base = this.dir();
-    const folder = path.join(base, PREFIX + stamp());
+    const passcode = this.getPasscode ? this.getPasscode() : null;
+    const name = PREFIX + stamp();
+    // Locked backups are built in a temp folder first, so nothing unlocked stays on disk
+    const folder = passcode ? path.join(os.tmpdir(), 'violet-' + crypto.randomBytes(6).toString('hex'), name) : path.join(base, name);
+    fs.mkdirSync(base, { recursive: true });
     const api = `https://api.github.com/repos/${repo.owner}/${repo.repo}`;
     const saved = [];
     try {
@@ -167,21 +279,30 @@ class Backup {
         ''
       ].join('\r\n'));
 
-      // 4. Keep the newest few
+      // 4. Lock it with the passcode
+      let finalPath = folder;
+      if (passcode) {
+        say('Locking the backup with your passcode…', 97);
+        finalPath = path.join(base, name + EXT);
+        await lockFolder(folder, finalPath, passcode);
+        fs.rmSync(path.dirname(folder), { recursive: true, force: true });
+      }
+
+      // 5. Keep the newest few
       const old = this.list().slice(KEEP);
       for (const name of old) {
         if (!name.startsWith(PREFIX)) continue;
         try { fs.rmSync(path.join(base, name), { recursive: true, force: true }); } catch { }
       }
 
-      const size = folderSize(folder);
+      const size = passcode ? fs.statSync(finalPath).size : folderSize(folder);
       const s = this.getSettings();
-      s.lastBackup = { at: Date.now(), ok: true, path: folder, size, files: saved.length, message: `${saved.length} files, ${mb(size)}${notes.length ? ' (some apps skipped)' : ''}`, notes };
+      s.lastBackup = { at: Date.now(), ok: true, path: finalPath, locked: !!passcode, size, files: saved.length, message: `${saved.length} files, ${mb(size)}${passcode ? ', locked' : ''}${notes.length ? ' (some apps skipped)' : ''}`, notes };
       this.saveSettings();
-      this.onProgress({ running: false, done: true, text: `Backed up ${saved.length} files (${mb(size)}).`, pct: 100, quiet, path: folder });
+      this.onProgress({ running: false, done: true, text: `Backed up ${saved.length} files (${mb(size)})${passcode ? ', locked with your passcode' : ''}.`, pct: 100, quiet, path: finalPath });
       return s.lastBackup;
     } catch (err) {
-      try { fs.rmSync(folder, { recursive: true, force: true }); } catch { }
+      try { fs.rmSync(passcode ? path.dirname(folder) : folder, { recursive: true, force: true }); } catch { }
       const s = this.getSettings();
       s.lastBackup = { ...(s.lastBackup || {}), failedAt: Date.now(), error: err.message };
       this.saveSettings();
@@ -204,4 +325,13 @@ class Backup {
   }
 }
 
-module.exports = { Backup };
+module.exports = { Backup, newPasscode, cleanPasscode, lockFolder, unlockFile, EXT };
+
+// Unlock without the app (any computer with Node.js and a copy of Violet's code):
+//   node backup.js unlock "Violet backup 2026-12-16 2045.violetbackup" K7QM-3XPD-9RWA-HT2C-5NBE
+if (require.main === module) {
+  const [cmd, file, code] = process.argv.slice(2);
+  if (cmd !== 'unlock' || !file || !code) { console.log('Usage: node backup.js unlock <file.violetbackup> <passcode>'); process.exit(1); }
+  const out = file.replace(/\.violetbackup$/i, '') + ' (unlocked)';
+  unlockFile(file, code, out).then((d) => console.log('Unlocked into: ' + d), (e) => { console.error(e.message); process.exit(1); });
+}

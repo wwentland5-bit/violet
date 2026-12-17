@@ -90,7 +90,13 @@
 
   // Reload: inside the apps, ask them (they show the newest phone screens, not this computer's copy)
   const reload = () => { if (nativeBridge) native({ reload: true }); else location.reload(); };
-  window.VioletApp = { api, show: (w) => show(w), native, reload, confirmIdentity };
+  // For the HUD: what Violet is doing right now
+  function liveState() {
+    const speakingNow = !player.paused || ('speechSynthesis' in window && speechSynthesis.speaking);
+    return { state: rec ? 'listening' : busy ? 'thinking' : speakingNow ? 'speaking' : 'idle', level: rec ? micLevel : 0, talkMode };
+  }
+  window.VioletApp = { api, show: (w) => show(w), native, reload, confirmIdentity, liveState,
+    toggleTalk: () => (talkMode ? (rec ? stopListening(true) : talkNext()) : startTalk()), endTalk: () => endTalk() };
 
   function setConn(ok, text) {
     $('conn-dot').classList.toggle('off', !ok);
@@ -267,6 +273,7 @@
 
   // ---------- Listening: record 16 kHz mono WAV ----------
   let rec = null; // { ctx, stream, node, src, chunks, rate, heard, quietSince }
+  let micLevel = 0;
   function setMicState() {
     const mic = $('btn-mic');
     mic.classList.toggle('listening', !!rec);
@@ -294,6 +301,7 @@
         for (let i = 0; i < data.length; i += 4) sum += data[i] * data[i];
         const level = Math.sqrt(sum / (data.length / 4));
         const now = Date.now();
+        micLevel = Math.min(1, level * 8);
         if (level > 0.02) { rec.heard = true; rec.quietSince = 0; }
         else if (rec.heard) { rec.quietSince = rec.quietSince || now; if (now - rec.quietSince > 1300) stopListening(true); }
         if (now - rec.started > 60000) stopListening(true);

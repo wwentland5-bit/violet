@@ -161,6 +161,76 @@
     });
     bkRefresh();
 
+    // ---- Backup passcode ----
+    // dialog({ title, text, code?, ask? }) → typed text (ask) / true (ok) / null (cancel)
+    function bkDialog({ title, text, code = '', ask = false, okLabel = 'OK' }) {
+      return new Promise((resolve) => {
+        $('bk-m-title').textContent = title;
+        $('bk-m-text').textContent = text;
+        $('bk-m-code').hidden = !code; $('bk-m-code').textContent = code;
+        $('bk-m-copy').hidden = !code;
+        $('bk-m-input').hidden = !ask; $('bk-m-input').value = '';
+        $('bk-m-err').textContent = '';
+        $('bk-m-ok').textContent = okLabel;
+        $('bk-m-cancel').hidden = !!code;   // a new passcode must be acknowledged
+        $('bk-modal').hidden = false;
+        (ask ? $('bk-m-input') : $('bk-m-ok')).focus();
+        const done = (v) => { $('bk-modal').hidden = true; cleanup(); resolve(v); };
+        const ok = () => done(ask ? $('bk-m-input').value : true);
+        const cancel = () => done(null);
+        const copy = async () => { try { await navigator.clipboard.writeText(code); toast('Copied. Paste it into your password manager.'); } catch { } };
+        const key = (e) => { if (e.key === 'Enter') ok(); if (e.key === 'Escape' && !code) cancel(); };
+        $('bk-m-ok').addEventListener('click', ok); $('bk-m-cancel').addEventListener('click', cancel);
+        $('bk-m-copy').addEventListener('click', copy); document.addEventListener('keydown', key);
+        function cleanup() {
+          $('bk-m-ok').removeEventListener('click', ok); $('bk-m-cancel').removeEventListener('click', cancel);
+          $('bk-m-copy').removeEventListener('click', copy); document.removeEventListener('keydown', key);
+        }
+      });
+    }
+    async function bkLockRefresh() {
+      const i = await window.violet.backup.info();
+      $('bk-lock-state').textContent = i.locked
+        ? `🔒 New backups are locked with your passcode${i.osProtected ? '' : ' (this computer has no keyring, so the passcode is saved without OS protection)'}.`
+        : 'Backups are not locked. Anyone who opens this computer\'s Documents folder can read them.';
+      $('btn-bk-lock').hidden = i.locked; $('btn-bk-newcode').hidden = !i.locked; $('btn-bk-unlockoff').hidden = !i.locked;
+    }
+    async function showNewCode(code) {
+      await bkDialog({ title: 'Your backup passcode', code, okLabel: 'I saved it',
+        text: 'Save this somewhere safe now, like a password manager or written on paper. Violet shows it only this once. Without it, locked backups can\'t be opened, not even by me.' });
+      bkLockRefresh();
+    }
+    $('btn-bk-lock').addEventListener('click', async () => {
+      const r = await window.violet.backup.newPasscode('');
+      if (r.ok) showNewCode(r.code); else toast(r.error, 6000);
+    });
+    $('btn-bk-newcode').addEventListener('click', async () => {
+      const cur = await bkDialog({ title: 'New passcode', ask: true, okLabel: 'Make a new one',
+        text: 'Type your current passcode. Backups you already made keep the OLD passcode; new backups use the new one.' });
+      if (cur == null) return;
+      const r = await window.violet.backup.newPasscode(cur);
+      if (r.ok) showNewCode(r.code); else toast(r.error, 6000);
+    });
+    $('btn-bk-unlockoff').addEventListener('click', async () => {
+      const cur = await bkDialog({ title: 'Stop locking backups?', ask: true, okLabel: 'Stop locking',
+        text: 'Type your passcode. New backups will be normal folders. Locked backups you already made still need the passcode.' });
+      if (cur == null) return;
+      const r = await window.violet.backup.lockOff(cur);
+      toast(r.ok ? 'New backups won\'t be locked.' : r.error, 5000);
+      bkLockRefresh();
+    });
+    $('btn-bk-unlock').addEventListener('click', async () => {
+      const file = await window.violet.backup.pickLocked();
+      if (!file) return;
+      const code = await bkDialog({ title: 'Unlock backup', ask: true, okLabel: 'Unlock',
+        text: 'Type the passcode for this backup. It opens into a new folder next to it.' });
+      if (code == null) return;
+      toast('Unlocking…');
+      const r = await window.violet.backup.unlock(file, code);
+      toast(r.ok ? 'Unlocked. The folder is open.' : r.error, 6000);
+    });
+    bkLockRefresh();
+
     $('set-fleet-allow').addEventListener('change', async (e) => {
       await saveSettings({ fleetAllow: e.target.checked });
       toast(e.target.checked ? 'Your other computers can control this one again.' : 'Your other computers can no longer control this one.');
