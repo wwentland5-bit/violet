@@ -14,6 +14,14 @@
       "tintColor": "#B388FF",
       "versions": [
         {
+          "version": "1.7.0",
+          "date": "2026-12-17T02:18:15Z",
+          "localizedDescription": "Wake sleeping computers, live stats on each computer, Face ID before restart / shut down / screen control, and optional Face ID app lock (\u2699 \u2192 Security).",
+          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.7.0/Violet-1.7.0-unsigned.ipa",
+          "size": 558165,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.6.0",
           "date": "2026-12-16T05:01:01Z",
           "localizedDescription": "Phone screens now come from GitHub, so you get the newest screens with every computer, even one on an older Violet. Your computers screen from 1.5.0 included.",
@@ -69,11 +77,11 @@
           "NSCameraUsageDescription": "Take a photo to send to Violet."
         }
       },
-      "version": "1.6.0",
-      "versionDate": "2026-12-16T05:01:01Z",
-      "versionDescription": "Phone screens now come from GitHub, so you get the newest screens with every computer, even one on an older Violet. Your computers screen from 1.5.0 included.",
-      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.6.0/Violet-1.6.0-unsigned.ipa",
-      "size": 537267
+      "version": "1.7.0",
+      "versionDate": "2026-12-17T02:18:15Z",
+      "versionDescription": "Wake sleeping computers, live stats on each computer, Face ID before restart / shut down / screen control, and optional Face ID app lock (\u2699 \u2192 Security).",
+      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.7.0/Violet-1.7.0-unsigned.ipa",
+      "size": 558165
     }
   ],
   "news": [],
