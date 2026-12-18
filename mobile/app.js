@@ -97,11 +97,24 @@
   }
   window.VioletApp = { api, show: (w) => show(w), native, reload, confirmIdentity, liveState,
     toggleTalk: () => (talkMode ? (rec ? stopListening(true) : talkNext()) : startTalk()), endTalk: () => endTalk(),
-    sendText: (t) => send(String(t || '')), onReply: (fn) => { replyHooks.push(fn); }, isBusy: () => busy };
+    sendText: (t) => send(String(t || '')), onReply: (fn) => { replyHooks.push(fn); }, isBusy: () => busy,
+    // Things saved in Offline Violet (iPhone app) → send them one by one now that the computer is back
+    sendQueued: async (list) => {
+      for (const t of (Array.isArray(list) ? list : []).slice(0, 50)) {
+        while (busy) await new Promise(r => setTimeout(r, 400));
+        await send('(Saved while I was offline) ' + String(t));
+      }
+    } };
 
+  // The new iPhone app shows its own "Not connected" bar with Offline Violet
+  if (window.VioletNative && window.VioletNative.offline) document.body.classList.add('native-offline');
+  document.getElementById('nc-retry').addEventListener('click', () => { setConn(true, 'Connecting…'); start(); });
+  let lastConn = null;
   function setConn(ok, text) {
     $('conn-dot').classList.toggle('off', !ok);
     $('conn-text').textContent = text;
+    document.body.classList.toggle('not-connected', !ok);
+    if (ok !== lastConn) { lastConn = ok; native({ connection: !!ok }); }   // iPhone app: "Not connected" bar + Offline Violet
   }
 
   // ---------- Pairing ----------

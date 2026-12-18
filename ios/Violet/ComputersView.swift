@@ -112,6 +112,8 @@ final class ComputersView: UIView, UITableViewDataSource, UITableViewDelegate {
     var onAdd: (() -> Void)?
     var onClose: (() -> Void)?
     var onCheckUpdates: (() -> Void)?
+    var onOffline: (() -> Void)?
+    private let offlineButton = UIButton(type: .system)
     weak var presenter: UIViewController?
 
     private let table = UITableView(frame: .zero, style: .insetGrouped)
@@ -151,7 +153,12 @@ final class ComputersView: UIView, UITableViewDataSource, UITableViewDelegate {
         retryButton.titleLabel?.font = .systemFont(ofSize: 16, weight: .semibold)
         retryButton.contentHorizontalAlignment = .leading
         retryButton.addTarget(self, action: #selector(tapRetry), for: .touchUpInside)
-        let bannerStack = UIStackView(arrangedSubviews: [banner, retryButton])
+        var oc = UIButton.Configuration.filled()
+        oc.title = "Use Violet offline"; oc.cornerStyle = .large
+        oc.baseBackgroundColor = Theme.accent; oc.baseForegroundColor = UIColor(red: 0.07, green: 0.03, blue: 0.12, alpha: 1)
+        offlineButton.configuration = oc
+        offlineButton.addTarget(self, action: #selector(tapOffline), for: .touchUpInside)
+        let bannerStack = UIStackView(arrangedSubviews: [banner, retryButton, offlineButton])
         bannerStack.axis = .vertical
         bannerStack.spacing = 8
         bannerStack.translatesAutoresizingMaskIntoConstraints = false
@@ -212,10 +219,10 @@ final class ComputersView: UIView, UITableViewDataSource, UITableViewDelegate {
         hint.font = .systemFont(ofSize: 13)
         hint.textColor = Theme.muted
         hint.textAlignment = .center
-        let stack = UIStackView(arrangedSubviews: [make("Add a computer", #selector(tapAdd)), make("Check for app updates", #selector(tapUpdates)), hint])
+        let stack = UIStackView(arrangedSubviews: [make("Add a computer", #selector(tapAdd)), make("Offline Violet (no computer)", #selector(tapOffline)), make("Check for app updates", #selector(tapUpdates)), hint])
         stack.axis = .vertical
         stack.spacing = 10
-        stack.frame = CGRect(x: 0, y: 0, width: 320, height: 190)
+        stack.frame = CGRect(x: 0, y: 0, width: 320, height: 250)
         stack.isLayoutMarginsRelativeArrangement = true
         stack.layoutMargins = UIEdgeInsets(top: 14, left: 20, bottom: 20, right: 20)
         return stack
@@ -461,4 +468,5 @@ final class ComputersView: UIView, UITableViewDataSource, UITableViewDelegate {
     @objc private func tapAdd() { onAdd?() }
     @objc private func tapUpdates() { onCheckUpdates?() }
     @objc private func tapRetry() { refreshAll() }
+    @objc private func tapOffline() { stop(); onOffline?() }
 }

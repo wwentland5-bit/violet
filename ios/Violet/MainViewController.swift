@@ -11,6 +11,9 @@ final class MainViewController: UIViewController {
     private var webView: WKWebView!
     private let setupView = SetupView()
     private let computersView = ComputersView()
+    private let offlineView = OfflineView()
+    private let notConnected = NotConnectedBar()
+    private var backTimer: Timer?
     private var loadedURL: URL?
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
@@ -20,7 +23,7 @@ final class MainViewController: UIViewController {
         view.backgroundColor = Theme.background
         buildWebView()
 
-        for v in [setupView, computersView] as [UIView] {
+        for v in [setupView, computersView, offlineView] as [UIView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(v)
             NSLayoutConstraint.activate([
@@ -31,6 +34,21 @@ final class MainViewController: UIViewController {
             ])
             v.isHidden = true
         }
+        // "Not connected" bar: floats at the top while the open computer can't be reached
+        notConnected.translatesAutoresizingMaskIntoConstraints = false
+        notConnected.isHidden = true
+        view.addSubview(notConnected)
+        NSLayoutConstraint.activate([
+            notConnected.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 10),
+            notConnected.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -10),
+            notConnected.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6)
+        ])
+        notConnected.onRetry = { [weak self] in self?.reload() }
+        notConnected.onOffline = { [weak self] in self?.showOfflineViolet() }
+        offlineView.onComputers = { [weak self] in self?.leaveOffline() }
+        computersView.onOffline = { [weak self] in self?.showOfflineViolet() }
+        setupView.onOffline = { [weak self] in self?.showOfflineViolet() }
+
         setupView.onConnect = { [weak self] url in self?.connect(to: url) }
         setupView.onCancel = { [weak self] in self?.reload() }
         computersView.presenter = self
@@ -80,7 +98,7 @@ final class MainViewController: UIViewController {
         let bridge = config.userContentController
         bridge.add(WeakHandler(self), name: "violet")           // window.webkit.messageHandlers.violet
         // Let the web app know it's inside the native app
-        bridge.addUserScript(WKUserScript(source: "window.VioletNative = { version: '\(Updater.currentVersion)', platform: 'ios', auth: true };",
+        bridge.addUserScript(WKUserScript(source: "window.VioletNative = { version: '\(Updater.currentVersion)', platform: 'ios', auth: true, offline: true };",
                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
 
         webView = WKWebView(frame: .zero, configuration: config)
@@ -109,6 +127,8 @@ final class MainViewController: UIViewController {
         loadedURL = url
         setupView.isHidden = true
         hideComputers()
+        if !offlineView.isHidden { backTimer?.invalidate(); offlineView.stop(); offlineView.isHidden = true }
+        notConnected.isHidden = true
         webView.isHidden = false
         var c = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         if let pair, pair.count == 6 { c.queryItems = [URLQueryItem(name: "pair", value: pair)] }
@@ -153,6 +173,7 @@ final class MainViewController: UIViewController {
         let sheet = UIAlertController(title: "Violet app \(Updater.currentVersion)", message: info, preferredStyle: .actionSheet)
         sheet.addAction(UIAlertAction(title: "Your computers (\(Store.computers.count))", style: .default) { [weak self] _ in self?.showComputers() })
         sheet.addAction(UIAlertAction(title: "Add a computer", style: .default) { [weak self] _ in self?.showSetup(adding: true) })
+        sheet.addAction(UIAlertAction(title: "Offline Violet (no computer)", style: .default) { [weak self] _ in self?.showOfflineViolet() })
         sheet.addAction(UIAlertAction(title: "Security (\(Security.methodName))", style: .default) { [weak self] _ in self?.showSecurity() })
         sheet.addAction(UIAlertAction(title: "Check for updates", style: .default) { [weak self] _ in
             guard let self else { return }
@@ -179,6 +200,63 @@ final class MainViewController: UIViewController {
         loadViewIfNeeded()
         load(base, pair: code)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    // MARK: - Offline Violet
+
+    private func showOfflineViolet() {
+        notConnected.isHidden = true
+        offlineView.isHidden = false
+        view.bringSubviewToFront(offlineView)
+        offlineView.computerBack = false
+        offlineView.start()
+        // Keep checking: when the computer answers again, say so
+        backTimer?.invalidate()
+        backTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.checkBack() }
+        checkBack()
+    }
+
+    private func checkBack() {
+        guard !offlineView.isHidden, let u = Store.url else { return }
+        Probe.info(u) { [weak self] st in self?.offlineView.computerBack = st.state == .online }
+    }
+
+    private func leaveOffline() {
+        backTimer?.invalidate(); backTimer = nil
+        offlineView.stop()
+        offlineView.isHidden = true
+        if Store.computers.isEmpty { showSetup() } else { showComputers() }
+    }
+
+    /// The connected page says it can (or can't) reach the computer
+    private func connectionChanged(_ ok: Bool) {
+        if ok {
+            notConnected.isHidden = true
+            offerQueue()
+        } else if offlineView.isHidden && computersView.isHidden && setupView.isHidden {
+            notConnected.set("Not connected to \(Store.current?.display ?? "your computer")")
+            notConnected.isHidden = false
+            view.bringSubviewToFront(notConnected)
+        }
+    }
+
+    /// Things saved while offline → send them now?
+    private var queueAsked = false
+    private func offerQueue() {
+        let q = OfflineStore.queue
+        guard !q.isEmpty, !queueAsked else { return }
+        queueAsked = true
+        let a = UIAlertController(title: "Send \(q.count) saved item\(q.count == 1 ? "" : "s") to \(Store.current?.display ?? "your computer")?",
+                                  message: q.prefix(5).map { "• " + $0 }.joined(separator: "\n"), preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "Later", style: .cancel) { [weak self] _ in self?.queueAsked = false })
+        a.addAction(UIAlertAction(title: "Send", style: .default) { [weak self] _ in
+            guard let data = try? JSONSerialization.data(withJSONObject: q), let json = String(data: data, encoding: .utf8) else { return }
+            self?.webView.evaluateJavaScript("window.VioletApp && window.VioletApp.sendQueued ? (window.VioletApp.sendQueued(\(json)), true) : false") { result, _ in
+                if (result as? Bool) == true { OfflineStore.queue = []; UINotificationFeedbackGenerator().notificationOccurred(.success) }
+                self?.queueAsked = false
+            }
+        })
+        present(a, animated: true)
     }
 
     private func showSetup(adding: Bool = false) {
@@ -276,6 +354,7 @@ final class MainViewController: UIViewController {
         if msg["changeAddress"] as? Bool == true { showSetup() }
         if msg["openSettings"] as? Bool == true { showAppSettings() }
         if msg["reload"] as? Bool == true { reload() }
+        if let ok = msg["connection"] as? Bool { connectionChanged(ok) }
         // Face ID before a risky action (the page waits for window.__violetAuth)
         if let a = msg["auth"] as? [String: Any], let id = a["id"] as? Int {
             let answer = { [weak self] (ok: Bool) in self?.webView.evaluateJavaScript("window.__violetAuth && window.__violetAuth(\(id), \(ok))") }

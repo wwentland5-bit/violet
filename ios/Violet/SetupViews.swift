@@ -53,8 +53,10 @@ private final class OrbView: UIView {
 final class SetupView: UIView, UITextFieldDelegate {
     var onConnect: ((URL) -> Void)?
     var onCancel: (() -> Void)?
+    var onOffline: (() -> Void)?
     private let field = UITextField()
     private let cancelButton = button("Cancel", primary: false)
+    private let offlineButton = button("Use Violet offline for now", primary: false)
     private let status = label("", size: 14, weight: .regular, color: Theme.muted)
     private let connectButton = button("Connect", primary: true)
     private var bottom: NSLayoutConstraint!
@@ -103,8 +105,9 @@ final class SetupView: UIView, UITextFieldDelegate {
         connectButton.addTarget(self, action: #selector(tapConnect), for: .touchUpInside)
         cancelButton.addTarget(self, action: #selector(tapCancel), for: .touchUpInside)
         cancelButton.isHidden = true
+        offlineButton.addTarget(self, action: #selector(tapOffline), for: .touchUpInside)
 
-        let stack = UIStackView(arrangedSubviews: [orbHolder, title, sub, field, connectButton, cancelButton, status])
+        let stack = UIStackView(arrangedSubviews: [orbHolder, title, sub, field, connectButton, cancelButton, offlineButton, status])
         stack.axis = .vertical
         stack.alignment = .fill
         stack.spacing = 16
@@ -135,6 +138,7 @@ final class SetupView: UIView, UITextFieldDelegate {
 
     @objc private func dismissKeyboard() { endEditing(true) }
     @objc private func tapCancel() { endEditing(true); onCancel?() }
+    @objc private func tapOffline() { endEditing(true); onOffline?() }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool { tapConnect(); return true }
 
