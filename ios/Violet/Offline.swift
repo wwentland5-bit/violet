@@ -283,6 +283,8 @@ final class NotConnectedBar: UIView {
 final class OfflineView: UIView, UITextFieldDelegate {
     var onClose: (() -> Void)?          // back to your computers / the connected app
     var onComputers: (() -> Void)?
+    var onSettings: (() -> Void)?
+    private let gearButton = UIButton(type: .system)
     var computerBack = false { didSet { refreshHeader() } }
 
     private let statusLabel = UILabel()
@@ -316,7 +318,11 @@ final class OfflineView: UIView, UITextFieldDelegate {
         speakButton.tintColor = Theme.accent
         speakButton.addTarget(self, action: #selector(tapSpeak), for: .touchUpInside)
         let titles = UIStackView(arrangedSubviews: [title, statusLabel]); titles.axis = .vertical; titles.spacing = 2
-        let head = UIStackView(arrangedSubviews: [titles, UIView(), speakButton, backButton]); head.alignment = .center; head.spacing = 14
+        gearButton.setImage(UIImage(systemName: "gearshape.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)), for: .normal)
+        gearButton.tintColor = Theme.accent
+        gearButton.accessibilityLabel = "Settings"
+        gearButton.addTarget(self, action: #selector(tapGear), for: .touchUpInside)
+        let head = UIStackView(arrangedSubviews: [titles, UIView(), speakButton, gearButton, backButton]); head.alignment = .center; head.spacing = 14
         timerLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .semibold); timerLabel.textColor = Theme.text
         timerLabel.isHidden = true
 
@@ -395,6 +401,10 @@ final class OfflineView: UIView, UITextFieldDelegate {
         updateTimers()
     }
     func stop() { tick?.invalidate(); tick = nil; voice.stopSpeaking(at: .immediate); endEditing(true) }
+
+    func refresh() { refreshHeader(); reloadMessages(); updateTimers() }
+
+    func clearChat() { OfflineStore.messages = []; OfflineBrain.reset(); reloadMessages() }
 
     private func refreshHeader() {
         let s = OfflineBrain.status
@@ -493,9 +503,18 @@ final class OfflineView: UIView, UITextFieldDelegate {
     // MARK: Buttons
 
     @objc private func tapBack() { stop(); onComputers?() }
+    @objc private func tapGear() { endEditing(true); onSettings?() }
     @objc private func tapSpeak() { OfflineStore.speak.toggle(); if !OfflineStore.speak { voice.stopSpeaking(at: .immediate) }; refreshHeader() }
 
-    private func showQueue() {
+    func showNotes() {
+        let n = OfflineStore.notes
+        let a = UIAlertController(title: "Notes (\(n.count))", message: n.isEmpty ? "No notes yet. Say \"note: …\" or \"remember …\"." : n.suffix(25).map { "• " + $0.text }.joined(separator: "\n"), preferredStyle: .alert)
+        if !n.isEmpty { a.addAction(UIAlertAction(title: "Delete all notes", style: .destructive) { [weak self] _ in OfflineStore.notes = []; OfflineBrain.reset(); self?.refreshHeader() }) }
+        a.addAction(UIAlertAction(title: "OK", style: .default))
+        window?.rootViewController?.present(a, animated: true)
+    }
+
+    func showQueue() {
         let q = OfflineStore.queue
         let a = UIAlertController(title: "Saved for your computer", message: q.isEmpty ? "Nothing yet. Ask for something that needs your computer and I'll save it here." : q.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n"), preferredStyle: .alert)
         if !q.isEmpty { a.addAction(UIAlertAction(title: "Clear all", style: .destructive) { [weak self] _ in OfflineStore.queue = []; self?.refreshHeader() }) }

@@ -4,6 +4,7 @@
 //   2. Web: Violet's phone app in a full-screen web view.
 //   3. Your computers: the list (from ⚙, or when the open computer can't be reached).
 import UIKit
+import UserNotifications
 import WebKit
 import AVFoundation
 
@@ -46,6 +47,7 @@ final class MainViewController: UIViewController {
         notConnected.onRetry = { [weak self] in self?.reload() }
         notConnected.onOffline = { [weak self] in self?.showOfflineViolet() }
         offlineView.onComputers = { [weak self] in self?.leaveOffline() }
+        offlineView.onSettings = { [weak self] in self?.showOfflineSettings() }
         computersView.onOffline = { [weak self] in self?.showOfflineViolet() }
         setupView.onOffline = { [weak self] in self?.showOfflineViolet() }
 
@@ -214,6 +216,64 @@ final class MainViewController: UIViewController {
         backTimer?.invalidate()
         backTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.checkBack() }
         checkBack()
+    }
+
+    /// Settings that work with no computer (Offline Violet's ⚙)
+    private func showOfflineSettings() {
+        let brain = OfflineBrain.status
+        let timers = OfflineStore.timers.count
+        let sheet = UIAlertController(title: "Settings", message: "Violet app \(Updater.currentVersion) · Offline\nBrain: \(brain.label). \(brain.why)", preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: "Read replies aloud: \(OfflineStore.speak ? "On" : "Off")", style: .default) { [weak self] _ in
+            OfflineStore.speak.toggle(); self?.offlineView.refresh()
+        })
+        sheet.addAction(UIAlertAction(title: "Notes (\(OfflineStore.notes.count))", style: .default) { [weak self] _ in self?.offlineView.showNotes() })
+        sheet.addAction(UIAlertAction(title: "Saved for your computer (\(OfflineStore.queue.count))", style: .default) { [weak self] _ in self?.offlineView.showQueue() })
+        sheet.addAction(UIAlertAction(title: timers > 0 ? "Cancel timers and reminders (\(timers) running)" : "Cancel timers and reminders", style: .destructive) { [weak self] _ in self?.cancelOfflineAlerts() })
+        sheet.addAction(UIAlertAction(title: "Clear offline chat", style: .destructive) { [weak self] _ in
+            let a = UIAlertController(title: "Clear the offline chat?", message: "Notes and things saved for your computer stay.", preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            a.addAction(UIAlertAction(title: "Clear", style: .destructive) { _ in self?.offlineView.clearChat() })
+            self?.present(a, animated: true)
+        })
+        if !brain.ok {
+            sheet.addAction(UIAlertAction(title: "Turn on Apple Intelligence…", style: .default) { _ in
+                if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "Notifications…", style: .default) { _ in
+            if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+        })
+        sheet.addAction(UIAlertAction(title: "Security (\(Security.methodName))", style: .default) { [weak self] _ in self?.showSecurity() })
+        sheet.addAction(UIAlertAction(title: "Your computers (\(Store.computers.count))", style: .default) { [weak self] _ in self?.leaveOffline() })
+        sheet.addAction(UIAlertAction(title: "Add a computer", style: .default) { [weak self] _ in
+            self?.backTimer?.invalidate(); self?.offlineView.stop(); self?.offlineView.isHidden = true; self?.showSetup(adding: true)
+        })
+        sheet.addAction(UIAlertAction(title: "Check for updates", style: .default) { [weak self] _ in
+            guard let self else { return }
+            Updater.check(from: self, force: true)
+        })
+        sheet.addAction(UIAlertAction(title: "Done", style: .cancel))
+        if let pop = sheet.popoverPresentationController {   // iPad
+            pop.sourceView = view
+            pop.sourceRect = CGRect(x: view.bounds.maxX - 90, y: view.safeAreaInsets.top + 30, width: 1, height: 1)
+        }
+        present(sheet, animated: true)
+    }
+
+    /// Cancels every timer and reminder Offline Violet set
+    private func cancelOfflineAlerts() {
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { reqs in
+            let ids = reqs.map(\.identifier).filter { $0.hasPrefix("timer-") || $0.hasPrefix("remind-") }
+            center.removePendingNotificationRequests(withIdentifiers: ids)
+            DispatchQueue.main.async {
+                OfflineStore.timers = []
+                self.offlineView.refresh()
+                let a = UIAlertController(title: ids.isEmpty ? "Nothing was running" : "Cancelled \(ids.count) timer\(ids.count == 1 ? "" : "s") and reminder\(ids.count == 1 ? "" : "s")", message: nil, preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "OK", style: .default))
+                self.present(a, animated: true)
+            }
+        }
     }
 
     private func checkBack() {
