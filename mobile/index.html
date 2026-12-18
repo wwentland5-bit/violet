@@ -51,6 +51,14 @@
 
     <main class="messages" id="messages" aria-live="polite"></main>
 
+    <!-- Design preview bar -->
+    <div class="pd-preview" id="pd-preview" hidden role="status">
+      <span><b id="pd-p-name"></b> <small id="pd-p-count"></small></span>
+      <button type="button" id="pd-keep">Keep</button>
+      <button type="button" id="pd-undo">Undo</button>
+    </div>
+    <button type="button" class="pd-pill" id="pd-pill" hidden>Back to my design</button>
+
     <!-- HUD: full-screen voice core (open from Talk mode) -->
     <section class="mhud" id="mhud" hidden aria-label="HUD">
       <div class="mhud-top">
@@ -198,6 +206,27 @@
       <p class="sheet-status" id="cc-status" role="status"></p>
     </div>
     <div class="sheet-body" id="pz-panel" hidden>
+      <h3>Design studio</h3>
+      <p class="pz-hint">Describe any look and your computer's AI designs this app: a restyle, a new layout, or a whole new interface.</p>
+      <textarea id="pd-desc" rows="3" maxlength="2000" placeholder="For example: a car dashboard with big buttons and a glowing speedometer for Violet's voice"></textarea>
+      <select id="pd-scope" aria-label="How big a change">
+        <option value="restyle">Restyle: colors, fonts, effects</option>
+        <option value="layout">New layout: move things around too</option>
+        <option value="interface">Whole new interface, built from scratch</option>
+      </select>
+      <div class="pd-buttons">
+        <button type="button" class="pz-primary" id="pd-make">Design it</button>
+        <button type="button" id="pd-tweak">Change my current design</button>
+      </div>
+      <div class="pd-buttons small">
+        <button type="button" id="pd-copy">Copy guide for another AI</button>
+        <button type="button" id="pd-paste">Paste a design</button>
+        <button type="button" id="pd-reset" hidden>Back to normal look</button>
+      </div>
+      <textarea id="pd-pastebox" rows="5" hidden placeholder="Paste the other AI's whole reply here, then tap Preview"></textarea>
+      <button type="button" id="pd-paste-go" hidden>Preview</button>
+      <p class="pz-status" id="pd-status" aria-live="polite"></p>
+
       <h3>Theme</h3>
       <div class="theme-row" id="pz-themes" role="radiogroup" aria-label="Theme">
         <button data-theme="match" role="radio">Match my PC</button>
@@ -228,5 +257,6 @@
   <script src="remote-control.js"></script>
   <script src="hud-reactor.js"></script>
   <script src="hud.js"></script>
+  <script src="design.js"></script>
 </body>
 </html>

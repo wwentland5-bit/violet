@@ -157,6 +157,10 @@ class PhoneServer {
       // Always check for a newer copy: when the PC updates, the phone gets the new screens right away
       'Cache-Control': /\.(png|webmanifest)$/.test(name) ? 'max-age=3600' : 'no-cache',
       'X-Content-Type-Options': 'nosniff',
+      // Locked boxes for designs (custom interface / animated scene): scripts only, no network
+      ...(name === 'ui-host.html' || name === 'scene.html' ? {
+        'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:"
+      } : {}),
       ...(name === 'index.html' ? {
         'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
         'Referrer-Policy': 'no-referrer'
@@ -181,6 +185,22 @@ class PhoneServer {
       // Your own devices also learn how to wake this computer later
       if (this.wakeInfo && (this.device(req) || await this.sameAccount(req))) info.wake = this.wakeInfo();
       return this.json(res, 200, info);
+    }
+
+    // ----- Phone designs (Design studio on the phone; the computer's AI makes them) -----
+    if (p.startsWith('/api/design/')) {
+      if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
+      if (!this.design) return this.json(res, 404, { error: 'Update Violet on the computer to use this.' });
+      try {
+        if (p === '/api/design/current' && req.method === 'GET') return this.json(res, 200, { design: this.design.current() });
+        const body = req.method === 'POST' ? await this.readJson(req, 400000) : {};
+        if (p === '/api/design/make' && req.method === 'POST') return this.json(res, 200, { design: await this.design.make(body.description, !!body.refine, body.scope) });
+        if (p === '/api/design/save' && req.method === 'POST') return this.json(res, 200, this.design.save(body.design));
+        if (p === '/api/design/reset' && req.method === 'POST') return this.json(res, 200, this.design.reset());
+        if (p === '/api/design/guide' && req.method === 'POST') return this.json(res, 200, { text: this.design.guide(body.description, body.scope) });
+        if (p === '/api/design/parse' && req.method === 'POST') return this.json(res, 200, { design: this.design.parse(body.text) });
+        return this.json(res, 404, { error: 'Not found' });
+      } catch (err) { return this.json(res, 400, { error: err.message }); }
     }
 
     // ----- Live stats / wake / computer-to-computer (paired phones or your own account) -----

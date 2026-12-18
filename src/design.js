@@ -24,12 +24,14 @@
   async function make(refine) {
     const desc = $('ds-desc').value.trim();
     if (!desc) { status(refine ? 'Say what to change, like "make it darker" or "rounder buttons".' : 'Describe the look you want first.', true); $('ds-desc').focus(); return; }
-    lastAsk = { desc, refine };
+    const opts = { scope: $('ds-scope').value, target: $('ds-phone').checked ? 'both' : 'computer' };
+    lastAsk = { desc, refine, opts };
     busy(true);
     const t0 = Date.now();
-    const tick = setInterval(() => status(`Designing "${desc.slice(0, 60)}"… ${Math.round((Date.now() - t0) / 1000)} s (usually 20 to 60 s)`), 500);
+    const slow = opts.scope === 'interface' || opts.target === 'both';
+    const tick = setInterval(() => status(`Designing "${desc.slice(0, 60)}"… ${Math.round((Date.now() - t0) / 1000)} s (usually ${slow ? '1 to 3 min' : '20 to 60 s'})`), 500);
     try {
-      const r = await window.violet.design.make(desc, refine);
+      const r = await window.violet.design.make(desc, refine, opts);
       if (!r.ok) { status(r.error, true); return; }
       status('');
       show(r.design);
@@ -69,18 +71,18 @@
     settings.theme = r.id;
     if (typeof loadThemes === 'function') await loadThemes();
     if (typeof renderThemeGrid === 'function') renderThemeGrid();
-    toast(`"${d.name}" saved. It's in your themes now.`);
+    toast(d.phone ? `"${d.name}" saved. Your phone switches to it the next time Violet opens there.` : `"${d.name}" saved. It's in your themes now.`, 4000);
   }
 
   $('ds-make').addEventListener('click', () => make(false));
   $('ds-tweak').addEventListener('click', () => make(true));
   $('ds-keep').addEventListener('click', keep);
   $('ds-undo').addEventListener('click', undo);
-  $('ds-again').addEventListener('click', () => { if (lastAsk) { const k = lastAsk; undo(); $('ds-desc').value = k.desc; make(k.refine); } });
+  $('ds-again').addEventListener('click', () => { if (lastAsk) { const k = lastAsk; undo(); $('ds-desc').value = k.desc; $('ds-scope').value = k.opts.scope; $('ds-phone').checked = k.opts.target === 'both'; make(k.refine); } });
 
   // Another AI: copy the guide, paste its answer back
   $('ds-copy').addEventListener('click', async () => {
-    const text = await window.violet.design.guide($('ds-desc').value.trim());
+    const text = await window.violet.design.guide($('ds-desc').value.trim(), { scope: $('ds-scope').value, target: $('ds-phone').checked ? 'both' : 'computer' });
     try { await navigator.clipboard.writeText(text); }
     catch { window.violet.clipboard && window.violet.clipboard.write && window.violet.clipboard.write(text); }
     status('Copied. Paste it into ChatGPT, Gemini or any AI, then use "Paste a design from another AI".');

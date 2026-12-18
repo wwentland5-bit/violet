@@ -217,7 +217,7 @@
       <div class="tab-panel" data-panel="look">
         <h3>Design studio</h3>
         <div class="ds-card">
-          <p class="hint">Describe any look and Violet's AI designs it: colors, buttons, chat bubbles, fonts, even an animated background. You see it right away and choose to keep it.</p>
+          <p class="hint">Describe any look and Violet's AI designs it: colors, buttons, chat bubbles, fonts, animated backgrounds, a new layout, or a whole new interface. You see it right away and choose to keep it.</p>
           <textarea id="ds-desc" rows="3" maxlength="2000" placeholder="For example: a hacker terminal, black with glowing green text and code raining down the background"></textarea>
           <div class="ds-ideas" id="ds-ideas">
             <button type="button">Hacker terminal with code rain</button>
@@ -226,6 +226,16 @@
             <button type="button">Retro 90s desktop</button>
             <button type="button">Deep space with drifting stars</button>
             <button type="button">Minimal black and white</button>
+          </div>
+          <div class="ds-options">
+            <label class="field ds-scope"><span>How big a change</span>
+              <select id="ds-scope">
+                <option value="restyle">Restyle: colors, fonts, effects</option>
+                <option value="layout">New layout: move things around too</option>
+                <option value="interface">Whole new interface, built from scratch</option>
+              </select>
+            </label>
+            <label class="toggle"><input type="checkbox" id="ds-phone"><span>Also make it for my phone</span></label>
           </div>
           <div class="row-buttons">
             <button class="btn" id="ds-make">Design it</button>
@@ -808,5 +818,6 @@
   <script src="hud-reactor.js"></script>
   <script src="hud.js"></script>
   <script src="design.js"></script>
+  <script src="ui-mode.js"></script>
 </body>
 </html>

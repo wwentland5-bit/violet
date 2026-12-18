@@ -1,0 +1,65 @@
+<!doctype html>
+<!-- Violet custom-interface host (copy of src/ui-host.html, keep in sync).
+     A design's "ui" (HTML + CSS + JS made by an AI) runs here in a locked box:
+     sandboxed iframe (no same-origin), no network. It can only talk to Violet
+     through the small `violet` bridge below (postMessage to the real app). -->
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:">
+<style>html,body{margin:0;height:100%;background:transparent;-webkit-text-size-adjust:100%}</style>
+<style id="ui-css"></style>
+</head><body>
+<script>
+(function () {
+  const listeners = {}, waiting = {};
+  let seq = 0, started = false;
+  const post = (m) => parent.postMessage(m, '*');
+  const call = (op, args) => new Promise((resolve, reject) => {
+    const id = ++seq;
+    waiting[id] = { resolve, reject };
+    post({ violetUi: 'call', id, op, args });
+    setTimeout(() => { if (waiting[id]) { delete waiting[id]; reject(new Error('No answer from Violet')); } }, 120000);
+  });
+  const emit = (name, data) => (listeners[name] || []).slice().forEach(fn => { try { fn(data); } catch (e) { console.error(e); } });
+
+  // ---- The bridge a design's script gets as `violet` ----
+  const violet = {
+    platform: 'desktop', name: 'Violet', state: 'idle', level: 0, accent: '#b388ff', accent2: '#ffc46b',
+    on(name, fn) { (listeners[name] = listeners[name] || []).push(fn); return () => { listeners[name] = listeners[name].filter(f => f !== fn); }; },
+    send: (text) => call('send', { text: String(text || '') }),        // resolves with the full reply text
+    stop: () => call('stop'),
+    talk: () => call('talk'),                                          // start/stop voice, like the mic button
+    history: () => call('history'),                                    // [{ role: 'user'|'assistant', text }]
+    stats: () => call('stats'),                                        // CPU, memory, disk, uptime…
+    widgets: () => call('widgets'),                                    // board widgets (computer) [{ type, title, … }]
+    computers: () => call('computers'),                                // your other computers
+    newChat: () => call('newChat'),
+    settings: () => call('settings'),                                  // opens Violet's settings
+    classic: () => call('classic')                                     // shows Violet's normal interface
+  };
+  window.violet = violet;
+
+  addEventListener('message', (e) => {
+    const m = e.data || {};
+    if (m.violetUi === 'reply' && waiting[m.id]) { const w = waiting[m.id]; delete waiting[m.id]; m.error ? w.reject(new Error(m.error)) : w.resolve(m.value); return; }
+    if (m.violetUi === 'event') {
+      if (m.name === 'state') Object.assign(violet, m.data);
+      emit(m.name, m.data);
+      return;
+    }
+    if (m.violetUi === 'load' && !started) {
+      started = true;
+      Object.assign(violet, m.info || {});
+      document.getElementById('ui-css').textContent = String(m.css || '');
+      document.body.insertAdjacentHTML('beforeend', String(m.html || ''));
+      try { new Function('violet', String(m.js || ''))(violet); }
+      catch (err) { document.body.insertAdjacentHTML('beforeend', '<pre style="position:fixed;left:8px;bottom:8px;color:#f88;font:12px monospace;background:#000c;padding:8px;max-width:90vw;white-space:pre-wrap">Design script error: ' + String(err.message).replace(/</g, '&lt;') + '</pre>'); }
+      post({ violetUi: 'ready' });
+    }
+  });
+  // Ctrl+Shift+0 always gets you out, even while this box has the keyboard
+  addEventListener('keydown', (e) => { if (e.ctrlKey && e.shiftKey && (e.key === '0' || e.code === 'Digit0')) { e.preventDefault(); post({ violetUi: 'escape' }); } }, true);
+  post({ violetUi: 'hello' });
+})();
+</script>
+</body></html>

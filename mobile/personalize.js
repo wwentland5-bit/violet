@@ -36,6 +36,7 @@
   });
   // The PC tells us its theme when the chat connects (see /api/hello)
   window.addEventListener('violet:hello', (e) => { pcTheme = (e.detail && e.detail.pcTheme) || ''; applyTheme(); });
+  if (window.__violetHello) { pcTheme = window.__violetHello.pcTheme || ''; applyTheme(); }
   // Save battery: stop animations while the app is in the background
   document.addEventListener('visibilitychange', () => document.body.classList.toggle('bg-paused', document.hidden));
   applyTheme();

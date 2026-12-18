@@ -147,6 +147,9 @@ function applyTheme(theme) {
   // Optional extra CSS for advanced themes
   themeCssEl.textContent = typeof theme.css === 'string' ? theme.css : '';
   applyScene(theme.scene);
+  // Whole new interface (design "ui") → ui-mode.js
+  window.__currentThemeUi = theme.ui || null;
+  if (window.applyUiDesign) window.applyUiDesign(theme.ui || null);
   // Themes can switch on the HUD extras (reticle, readouts) with "hud": true
   document.body.classList.toggle('hud', theme.hud === true);
   document.body.dataset.theme = theme.id || '';

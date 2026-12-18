@@ -25,9 +25,9 @@ contextBridge.exposeInMainWorld('violet', {
     stop: () => ipcRenderer.invoke('control:stop')
   },
   design: {
-    make: (description, refine) => ipcRenderer.invoke('design:make', description, refine),
+    make: (description, refine, opts) => ipcRenderer.invoke('design:make', description, refine, opts),
     save: (design) => ipcRenderer.invoke('design:save', design),
-    guide: (description) => ipcRenderer.invoke('design:guide', description),
+    guide: (description, opts) => ipcRenderer.invoke('design:guide', description, opts),
     parse: (text) => ipcRenderer.invoke('design:parse', text)
   },
   system: {

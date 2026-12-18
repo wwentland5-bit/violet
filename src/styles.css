@@ -1664,3 +1664,12 @@ body.hud-on .dash-board.in-hud .dash-empty span { border: 1px solid var(--hud-li
 /* The preview bar keeps its own look so any design stays escapable */
 .ds-preview .btn { text-transform: none !important; letter-spacing: normal !important; font: 600 13px "Segoe UI", system-ui, sans-serif !important; color: #f4f4f6 !important; background: rgba(255,255,255,.08) !important; border: 1px solid rgba(255,255,255,.22) !important; box-shadow: none !important; border-radius: 999px !important; padding: 6px 12px !important; }
 .ds-preview #ds-keep { background: #b388ff !important; color: #12081f !important; border-color: #b388ff !important; }
+
+/* Whole new interface from a design (ui-mode.js) */
+iframe.custom-ui { position: fixed; left: 0; right: 0; top: 46px; width: 100%; height: calc(100vh - 46px); border: 0; z-index: 950; background: transparent; }
+body.custom-ui-on .app .shell { visibility: hidden; }
+.custom-ui-pill { position: fixed; left: 14px; bottom: 14px; z-index: 951; font: 600 13px "Segoe UI", system-ui, sans-serif; color: #f4f4f6; background: rgba(12,10,24,.9); border: 1px solid rgba(255,255,255,.2); border-radius: 999px; padding: 8px 14px; cursor: pointer; box-shadow: 0 8px 26px rgba(0,0,0,.4); }
+.custom-ui-pill[hidden] { display: none; }
+.ds-options { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 8px 0 2px; }
+.ds-options .ds-scope { display: flex; align-items: center; gap: 10px; margin: 0; }
+.ds-options .ds-scope select { min-width: 260px; }

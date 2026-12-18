@@ -1,5 +1,3 @@
-- New: Design studio (Settings → Look). Describe any look ("hacker terminal with code rain", "cozy coffee shop") and Violet's AI designs it: colors, buttons, chat bubbles, fonts and even an animated background. Preview first, then keep it, try again or undo
-- "Change my current design": say what to change, like "darker" or "rounder buttons"
-- Copy the design guide for any other AI (ChatGPT, Gemini…) and paste its design back in
-- Animated backgrounds from designs run in a locked box with no internet and no access to Violet
-- Ctrl+Shift+0 always goes back to the default look
+- Design studio can now change the whole interface, not just the colors: choose "New layout" (move things around) or "Whole new interface" (built from scratch by the AI)
+- Designs work on every platform: Windows, Mac, Linux, and the phone app (iPhone, Android, browser). Tick "Also make it for my phone", or use the new Design studio in the phone's Control center → Personalize
+- A whole new interface runs in a locked box and talks to Violet through a small safe bridge (send, talk, stats, widgets…). It always has a Classic button, and Ctrl+Shift+0 always gets you out

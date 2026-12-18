@@ -161,6 +161,7 @@ const DEFAULT_SETTINGS = {
   phoneEnabled: false,
   phonePort: 7777,                // local only; Tailscale Serve carries it to your phone
   phoneAutoPair: true,            // phones on my own Tailscale account pair without a code
+  phoneDesign: '',                // design id the phone app uses ('' = the phone's normal look)
   backupAuto: true,               // weekly backup of everything on GitHub to Documents/Violet Backups
   backupInstallers: false,        // also save the Windows / Mac / Linux installers (~450 MB)
   backupDir: '',                  // empty = Documents/Violet Backups
@@ -392,20 +393,27 @@ function listThemes() {
 const designGuide = require('./design-guide');
 let lastDesign = null;   // the preview waiting for Keep
 
-async function makeDesign(description, refine) {
+async function makeDesign(description, refine, opts = {}) {
   description = String(description || '').trim();
   if (!description) throw new Error('Describe the look you want first.');
-  const current = refine ? (getActiveTheme() || null) : null;
+  const current = refine ? (opts.target === 'phone' ? phoneDesignTheme() : getActiveTheme()) || null : null;
   const base = current ? { ...current } : null;
   if (base) { delete base.id; if (base.background) delete base.background.url; }
-  const text = await thinkOnce(designGuide.designPrompt(description, base), settings.designModel || 'sonnet');
+  const text = await thinkOnce(designGuide.designPrompt(description, base, opts), settings.designModel || 'sonnet');
   const design = designGuide.parseDesign(text);
   if (refine && current && /^ai-/.test(current.id)) design.__id = current.id;   // tweak keeps the same file
   lastDesign = design;
   return design;
 }
 
-function saveDesign(design) {
+/** The theme the phone app uses (its "phone" part), if one is set. */
+function phoneDesignTheme() {
+  if (!settings.phoneDesign) return null;
+  return listThemes().find(t => t.id === settings.phoneDesign) || null;
+}
+
+/** where: { computer: true, phone: false } — which app(s) switch to it */
+function saveDesign(design, where = { computer: true, phone: !!(design && design.phone) }) {
   const d = designGuide.sanitizeDesign(design);
   let id = design.__id && /^ai-[a-z0-9-]+$/.test(design.__id) ? design.__id : null;
   if (!id) {
@@ -414,7 +422,8 @@ function saveDesign(design) {
     for (let n = 2; fs.existsSync(path.join(THEMES_DIR, id + '.json')); n++) id = `ai-${slug}-${n}`;
   }
   fs.writeFileSync(path.join(THEMES_DIR, id + '.json'), JSON.stringify(d, null, 2));
-  settings.theme = id;
+  if (where.computer !== false) settings.theme = id;
+  if (where.phone && d.phone) settings.phoneDesign = id;
   saveSettings();
   send('settings:changed', settings);
   return { ok: true, id };
@@ -1664,15 +1673,15 @@ function setupIpc() {
   ipcMain.handle('themes:open-folder', () => shell.openPath(THEMES_DIR));
 
   // ---- Design studio ----
-  ipcMain.handle('design:make', async (_e, description, refine) => {
-    try { return { ok: true, design: await makeDesign(description, refine) }; }
+  ipcMain.handle('design:make', async (_e, description, refine, opts) => {
+    try { return { ok: true, design: await makeDesign(description, refine, opts || {}) }; }
     catch (err) { return { ok: false, error: err.message }; }
   });
   ipcMain.handle('design:save', (_e, design) => {
     try { return saveDesign(design || lastDesign); } catch (err) { return { ok: false, error: err.message }; }
   });
-  ipcMain.handle('design:guide', (_e, description) => description && String(description).trim()
-    ? designGuide.designPrompt(description, null) : designGuide.GUIDE);
+  ipcMain.handle('design:guide', (_e, description, opts) => description && String(description).trim()
+    ? designGuide.designPrompt(description, null, opts || {}) : designGuide.GUIDE);
   ipcMain.handle('design:parse', (_e, text) => {
     try { return { ok: true, design: designGuide.parseDesign(text) }; } catch (err) { return { ok: false, error: err.message }; }
   });
@@ -1860,6 +1869,14 @@ if (!app.requestSingleInstanceLock()) {
       themeName: () => settings.theme,
       version: () => app.getVersion(),
       tailnetOwner, findPeers, fleet, stats: statsMod, wakeInfo,
+      design: {
+        make: (description, refine, scope) => makeDesign(description, refine, { scope, target: 'phone' }),
+        save: (design) => saveDesign(design, { computer: false, phone: true }),
+        current: () => { const t = phoneDesignTheme(); return t && t.phone ? { id: t.id, name: t.name, colors: t.colors, phone: t.phone } : null; },
+        reset: () => { settings.phoneDesign = ''; saveSettings(); return { ok: true }; },
+        guide: (description, scope) => designGuide.designPrompt(description || '(describe it here)', null, { scope, target: 'phone' }),
+        parse: (text) => designGuide.parseDesign(text)
+      },
       // Phone → "Update Violet on my PC"
       pcUpdate: {
         state: () => ({ version: app.getVersion(), ...(updater ? updater.state : {}) }),

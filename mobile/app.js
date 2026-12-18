@@ -96,7 +96,8 @@
     return { state: rec ? 'listening' : busy ? 'thinking' : speakingNow ? 'speaking' : 'idle', level: rec ? micLevel : 0, talkMode };
   }
   window.VioletApp = { api, show: (w) => show(w), native, reload, confirmIdentity, liveState,
-    toggleTalk: () => (talkMode ? (rec ? stopListening(true) : talkNext()) : startTalk()), endTalk: () => endTalk() };
+    toggleTalk: () => (talkMode ? (rec ? stopListening(true) : talkNext()) : startTalk()), endTalk: () => endTalk(),
+    sendText: (t) => send(String(t || '')), onReply: (fn) => { replyHooks.push(fn); }, isBusy: () => busy };
 
   function setConn(ok, text) {
     $('conn-dot').classList.toggle('off', !ok);
@@ -153,12 +154,17 @@
   }
 
   // ---------- Sending ----------
+  // Listeners for replies (a design's custom interface uses these, see design.js)
+  const replyHooks = [];
+  const emitReply = (ev) => replyHooks.forEach(f => { try { f(ev); } catch { } });
+
   async function send(text) {
     text = text.trim();
-    if (!text || busy) return;
+    if (!text || busy) return null;
     busy = true;
     setMicState();
     addMsg('user', text);
+    emitReply({ type: 'user', text });
     const bubble = addMsg('assistant', 'Thinking…', 'thinking');
     if (talkMode) setTalkUi('Thinking…');
     let got = '';
@@ -182,7 +188,9 @@
             got += ev.x;
             bubble.classList.remove('thinking');
             // Hide action tags while streaming
-            bubble.innerHTML = format(got.replace(/<(violet_\w+|remember|forget)\b[\s\S]*?(<\/\1>|$)/g, '').trim() || '…');
+            const shown = got.replace(/<(violet_\w+|remember|forget)\b[\s\S]*?(<\/\1>|$)/g, '').trim();
+            bubble.innerHTML = format(shown || '…');
+            emitReply({ type: 'delta', text: shown });
             messages.scrollTop = messages.scrollHeight;
           } else if (ev.t === 'done') final = ev;
         }
@@ -196,11 +204,15 @@
       if (speak && answer) speakText(answer);
       else if (talkMode) setTimeout(talkNext, 300);
       setConn(true, 'Connected to your PC');
+      emitReply({ type: 'done', text: answer || '' });
+      return answer || '';
     } catch (err) {
       bubble.remove();
       addMsg('assistant', err.message === 'Failed to fetch' || err.message === 'Load failed' ? 'Can\'t reach your PC. Is it on, with Violet and Tailscale running?' : err.message, 'error');
       setConn(false, 'Not connected');
       if (talkMode) endTalk();
+      emitReply({ type: 'done', text: '', error: err.message });
+      return null;
     } finally {
       busy = false;
       setMicState();
@@ -499,6 +511,7 @@
     setMicState();
     try {
       const data = await (await api('/api/hello')).json();
+      window.__violetHello = data;   // for scripts that load after this (design.js)
       window.dispatchEvent(new CustomEvent('violet:hello', { detail: data }));  // personalize.js: match the PC theme
       native({ pcInfo: { name: data.pcName || '', os: data.pcOs || '', version: data.pcVersion || '' } });   // iPhone app: name this computer in its list
       messages.innerHTML = '';
