@@ -26,6 +26,22 @@ final class AppLock {
 
     static boolean risky(SharedPreferences p) { return p.getBoolean("lockRisky", true); }
     static boolean onOpen(SharedPreferences p) { return p.getBoolean("lockOpen", false); }
+    /** Seconds in the background before Violet locks again (0 = right away) */
+    static int lockAfter(SharedPreferences p) { return p.getInt("lockAfter", 60); }
+    static boolean remember(SharedPreferences p) { return p.getBoolean("lockRemember", true); }
+    /** Hide Violet in Recent apps (Android also blocks screenshots when this is on) */
+    static boolean hideRecents(SharedPreferences p) { return p.getBoolean("lockHideRecents", false); }
+    static String afterLabel(int s) { return s == 0 ? "Right away" : s < 120 ? "After 1 minute" : "After " + (s / 60) + " minutes"; }
+
+    /** True while the fingerprint / PIN prompt is up: leaving for it doesn't count as leaving Violet */
+    static boolean busy = false;
+    private static long approvedAt = 0;
+
+    /** Risky actions: no new prompt if you passed one in the last 2 minutes */
+    static void confirmRisky(Activity a, SharedPreferences p, String reason, Result r) {
+        if (remember(p) && System.currentTimeMillis() - approvedAt < 120000) { r.done(true); return; }
+        confirm(a, reason, r);
+    }
 
     static boolean deviceSecure(Context c) {
         KeyguardManager k = (KeyguardManager) c.getSystemService(Context.KEYGUARD_SERVICE);
@@ -33,8 +49,11 @@ final class AppLock {
     }
 
     /** Ask the phone's lock. Calls back on the main thread. */
-    static void confirm(Activity a, String reason, Result r) {
-        if (!deviceSecure(a)) { r.done(true); return; }
+    static void confirm(Activity a, String reason, Result done) {
+        if (!deviceSecure(a)) { done.done(true); return; }
+        if (busy) { done.done(false); return; }
+        busy = true;
+        Result r = ok -> { busy = false; if (ok) approvedAt = System.currentTimeMillis(); done.done(ok); };
         if (Build.VERSION.SDK_INT >= 28) {
             BiometricPrompt.Builder b = new BiometricPrompt.Builder(a).setTitle("Violet").setSubtitle(reason);
             if (Build.VERSION.SDK_INT >= 30) {

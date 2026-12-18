@@ -19,6 +19,29 @@ enum Security {
         get { UserDefaults.standard.bool(forKey: openKey) }
         set { UserDefaults.standard.set(newValue, forKey: openKey) }
     }
+    /// How long Violet can be in the background before it locks again (seconds). 0 = right away.
+    static var lockAfter: Int {
+        get { UserDefaults.standard.object(forKey: "faceIdLockAfter") as? Int ?? 60 }
+        set { UserDefaults.standard.set(newValue, forKey: "faceIdLockAfter") }
+    }
+    /// After one Face ID, risky actions don't ask again for 2 minutes
+    static var rememberApproval: Bool {
+        get { UserDefaults.standard.object(forKey: "faceIdRemember") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "faceIdRemember") }
+    }
+    /// Cover Violet in the app switcher so nobody can peek at your chats
+    static var hideInSwitcher: Bool {
+        get { UserDefaults.standard.object(forKey: "faceIdHideSwitcher") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "faceIdHideSwitcher") }
+    }
+    static func afterLabel(_ s: Int) -> String { s == 0 ? "Right away" : s < 120 ? "After 1 minute" : "After \(s / 60) minutes" }
+
+    /// True while the Face ID sheet is up. The sheet makes iOS say the app "left" and
+    /// "came back" — that must NOT count as reopening Violet (that was the Face ID loop).
+    private(set) static var busy = false
+    private(set) static var lastAuthEnded = Date.distantPast
+    private static var approvedAt = Date.distantPast
+    static var justAuthenticated: Bool { busy || Date().timeIntervalSince(lastAuthEnded) < 2 }
 
     /// "Face ID", "Touch ID" or "Passcode", for labels.
     static var methodName: String {
@@ -32,13 +55,22 @@ enum Security {
     }
 
     /// Ask for Face ID (or the passcode). No lock set up on the phone → allowed.
-    static func confirm(_ reason: String, done: @escaping (Bool) -> Void) {
+    /// `reuse`: skip the prompt if Face ID passed in the last 2 minutes (risky actions only).
+    static func confirm(_ reason: String, reuse: Bool = false, done: @escaping (Bool) -> Void) {
+        if reuse, rememberApproval, Date().timeIntervalSince(approvedAt) < 120 { done(true); return }
+        if busy { done(false); return }          // one Face ID sheet at a time
         let c = LAContext()
         c.localizedFallbackTitle = "Use Passcode"
         var err: NSError?
         guard c.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else { done(true); return }
+        busy = true
         c.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in
-            DispatchQueue.main.async { done(ok) }
+            DispatchQueue.main.async {
+                busy = false
+                lastAuthEnded = Date()
+                if ok { approvedAt = Date() }
+                done(ok)
+            }
         }
     }
 }
@@ -47,6 +79,7 @@ enum Security {
 final class LockView: UIView {
     var onUnlock: (() -> Void)?
     private let button = UIButton(type: .system)
+    private let hint = UILabel()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -70,7 +103,11 @@ final class LockView: UIView {
         cfg.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 22, bottom: 14, trailing: 22)
         button.configuration = cfg
         button.addTarget(self, action: #selector(unlock), for: .touchUpInside)
-        let stack = UIStackView(arrangedSubviews: [orb, title, button])
+        hint.font = .systemFont(ofSize: 14)
+        hint.textColor = Theme.muted
+        hint.numberOfLines = 0
+        hint.textAlignment = .center
+        let stack = UIStackView(arrangedSubviews: [orb, title, button, hint])
         stack.axis = .vertical
         stack.alignment = .center
         stack.spacing = 26
@@ -84,6 +121,25 @@ final class LockView: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     @objc func unlock() {
-        Security.confirm("Unlock Violet") { [weak self] ok in if ok { self?.onUnlock?() } }
+        Security.confirm("Unlock Violet") { [weak self] ok in
+            if ok { self?.onUnlock?() }
+            else { self?.hint.text = "Not unlocked. Tap the button to try again." }
+        }
     }
+}
+
+/// Plain cover shown in the app switcher (no Face ID, just hides what's on screen).
+final class PrivacyCover: UIView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = Theme.background
+        let l = UILabel()
+        l.text = "Violet"
+        l.font = .systemFont(ofSize: 30, weight: .bold)
+        l.textColor = Theme.accent
+        l.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(l)
+        NSLayoutConstraint.activate([l.centerXAnchor.constraint(equalTo: centerXAnchor), l.centerYAnchor.constraint(equalTo: centerYAnchor)])
+    }
+    required init?(coder: NSCoder) { fatalError() }
 }

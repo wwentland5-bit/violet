@@ -77,6 +77,8 @@ final class MainViewController: UIViewController {
                                                name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive),
                                                name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(appWillResign),
+                                               name: UIApplication.willResignActiveNotification, object: nil)
 
         if let url = Store.url { load(url) } else { showSetup() }
         lockIfNeeded(force: true)
@@ -403,14 +405,32 @@ final class MainViewController: UIViewController {
 
     private var lockView: LockView?
     private var wentAway: Date?
-    @objc private func appWentAway() { wentAway = Date(); WidgetSync.update() }
+    private var privacyCover: PrivacyCover?
+    @objc private func appWentAway() { if !Security.busy { wentAway = Date() }; WidgetSync.update() }
 
+    /// App switcher / Control Center: hide what's on screen (never for the Face ID sheet itself)
+    @objc private func appWillResign() {
+        guard Security.hideInSwitcher, !Security.busy, privacyCover == nil, lockView == nil else { return }
+        let c = PrivacyCover(frame: view.bounds)
+        c.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(c)
+        privacyCover = c
+    }
+    private func removePrivacyCover() { privacyCover?.removeFromSuperview(); privacyCover = nil }
+
+    /// Locks only on launch, or after Violet really was in the background long enough.
+    /// Coming back from the Face ID sheet never counts (that caused the Face ID loop).
     private func lockIfNeeded(force: Bool = false) {
         guard Security.lockOnOpen, lockView == nil else { return }
-        if !force, let t = wentAway, Date().timeIntervalSince(t) < 60 { return }
+        if !force {
+            if Security.justAuthenticated { return }
+            guard let t = wentAway, Date().timeIntervalSince(t) >= Double(Security.lockAfter) else { return }
+        }
+        wentAway = nil
         let v = LockView(frame: view.bounds)
         v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         v.onUnlock = { [weak self] in
+            self?.wentAway = nil
             UIView.animate(withDuration: 0.25, animations: { self?.lockView?.alpha = 0 }) { _ in self?.lockView?.removeFromSuperview(); self?.lockView = nil }
         }
         view.addSubview(v)
@@ -431,12 +451,33 @@ final class MainViewController: UIViewController {
             if Security.lockOnOpen { Security.confirm("Stop locking Violet") { ok in if ok { Security.lockOnOpen = false } } }
             else { Security.confirm("Lock Violet with \(m)") { ok in if ok { Security.lockOnOpen = true } } }
         })
+        if Security.lockOnOpen {
+            sheet.addAction(UIAlertAction(title: "Lock again: \(Security.afterLabel(Security.lockAfter))", style: .default) { [weak self] _ in self?.pickLockAfter() })
+            sheet.addAction(UIAlertAction(title: "Lock now", style: .default) { [weak self] _ in self?.lockIfNeeded(force: true) })
+        }
+        sheet.addAction(UIAlertAction(title: "Remember \(m) for 2 minutes: \(Security.rememberApproval ? "On" : "Off")", style: .default) { _ in
+            Security.rememberApproval.toggle()
+        })
+        sheet.addAction(UIAlertAction(title: "Hide Violet in the app switcher: \(Security.hideInSwitcher ? "On" : "Off")", style: .default) { _ in
+            Security.hideInSwitcher.toggle()
+        })
         sheet.addAction(UIAlertAction(title: "Done", style: .cancel))
         if let pop = sheet.popoverPresentationController { pop.sourceView = view; pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1) }
         present(sheet, animated: true)
     }
 
+    private func pickLockAfter() {
+        let sheet = UIAlertController(title: "Lock Violet again", message: "How long Violet can be in the background before it asks for \(Security.methodName) again.", preferredStyle: .actionSheet)
+        for secs in [0, 60, 300, 900] {
+            sheet.addAction(UIAlertAction(title: Security.afterLabel(secs) + (secs == Security.lockAfter ? "  ✓" : ""), style: .default) { _ in Security.lockAfter = secs })
+        }
+        sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        if let pop = sheet.popoverPresentationController { pop.sourceView = view; pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1) }
+        present(sheet, animated: true)
+    }
+
     @objc private func appBecameActive() {
+        removePrivacyCover()
         lockIfNeeded()
         // "Check for updates now" switch in iPhone Settings → Violet
         let d = UserDefaults.standard
@@ -472,7 +513,7 @@ final class MainViewController: UIViewController {
         if let a = msg["auth"] as? [String: Any], let id = a["id"] as? Int {
             let answer = { [weak self] (ok: Bool) in self?.webView.evaluateJavaScript("window.__violetAuth && window.__violetAuth(\(id), \(ok))") }
             if !Security.risky { answer(true) }
-            else { Security.confirm(String((a["reason"] as? String ?? "Confirm it's you").prefix(120))) { ok in answer(ok) } }
+            else { Security.confirm(String((a["reason"] as? String ?? "Confirm it's you").prefix(120)), reuse: true) { ok in answer(ok) } }
         }
         // The PC said who it is: name it in the computer list
         if let info = msg["pcInfo"] as? [String: Any] {

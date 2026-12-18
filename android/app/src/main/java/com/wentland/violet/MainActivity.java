@@ -132,6 +132,7 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(BG);
         setContentView(root);
+        applyHideRecents();
         buildWeb();
         buildSetup();
         buildOffline();
@@ -382,7 +383,7 @@ public class MainActivity extends Activity {
                         int id = auth.optInt("id");
                         AppLock.Result answer = ok -> web.evaluateJavascript("window.__violetAuth && window.__violetAuth(" + id + "," + ok + ")", null);
                         if (!AppLock.risky(prefs)) answer.done(true);
-                        else AppLock.confirm(MainActivity.this, auth.optString("reason", "Confirm it's you"), answer);
+                        else AppLock.confirmRisky(MainActivity.this, prefs, auth.optString("reason", "Confirm it's you"), answer);
                     }
                     JSONObject info = m.optJSONObject("pcInfo");
                     if (info != null) nameCurrent(info.optString("name"), info.optString("os"));
@@ -647,13 +648,20 @@ public class MainActivity extends Activity {
     private boolean firstResume = true;
 
     @Override
-    protected void onStop() { super.onStop(); wentAway = System.currentTimeMillis(); }
+    protected void onStop() { super.onStop(); if (!AppLock.busy) wentAway = System.currentTimeMillis(); }
 
-    private void lockIfNeeded() {
-        boolean first = firstResume;
+    private void applyHideRecents() {
+        if (AppLock.hideRecents(prefs)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
+    private void lockIfNeeded() { lockIfNeeded(false); }
+    private void lockIfNeeded(boolean force) {
+        boolean first = firstResume || force;
         firstResume = false;
-        if (!AppLock.onOpen(prefs) || lockView != null) return;
-        if (!first && System.currentTimeMillis() - wentAway < 60000) return;
+        if (!AppLock.onOpen(prefs) || lockView != null || AppLock.busy) return;
+        if (!first && (wentAway == 0 || System.currentTimeMillis() - wentAway < AppLock.lockAfter(prefs) * 1000L)) return;
+        wentAway = 0;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
@@ -675,12 +683,27 @@ public class MainActivity extends Activity {
         boolean risky = AppLock.risky(prefs), open = AppLock.onOpen(prefs);
         String[] items = {
             "Check before risky actions: " + (risky ? "On" : "Off"),
-            "Lock Violet when it opens: " + (open ? "On" : "Off")
+            "Lock Violet when it opens: " + (open ? "On" : "Off"),
+            "Lock again: " + AppLock.afterLabel(AppLock.lockAfter(prefs)),
+            "Lock now",
+            "Remember check for 2 minutes: " + (AppLock.remember(prefs) ? "On" : "Off"),
+            "Hide in Recent apps (blocks screenshots): " + (AppLock.hideRecents(prefs) ? "On" : "Off")
         };
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Security")
                 .setMessage(null)
                 .setItems(items, (d, which) -> {
+                    if (which == 2) {
+                        int[] opts = { 0, 60, 300, 900 };
+                        String[] labels = new String[opts.length];
+                        for (int i = 0; i < opts.length; i++) labels[i] = AppLock.afterLabel(opts[i]);
+                        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Lock Violet again")
+                                .setItems(labels, (d2, w2) -> prefs.edit().putInt("lockAfter", opts[w2]).apply()).show();
+                        return;
+                    }
+                    if (which == 3) { if (open) lockIfNeeded(true); else prefs.edit().putBoolean("lockOpen", true).apply(); if (!open) lockIfNeeded(true); return; }
+                    if (which == 4) { prefs.edit().putBoolean("lockRemember", !AppLock.remember(prefs)).apply(); return; }
+                    if (which == 5) { prefs.edit().putBoolean("lockHideRecents", !AppLock.hideRecents(prefs)).apply(); applyHideRecents(); return; }
                     String key = which == 0 ? "lockRisky" : "lockOpen";
                     boolean now = which == 0 ? risky : open;
                     // Turning protection off needs your fingerprint / PIN too
