@@ -225,6 +225,14 @@ class PhoneServer {
       return this.json(res, 404, { error: 'Not found' });
     }
 
+    // ----- Notes and reminders made in Offline Violet (iPhone) → this computer's memory -----
+    if (p === '/api/memory/import' && req.method === 'POST') {
+      if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
+      if (!this.memoryImport) return this.json(res, 404, { error: 'Update Violet on the computer to use this.' });
+      const body = await this.readJson(req, 200000);
+      return this.json(res, 200, this.memoryImport(Array.isArray(body.items) ? body.items.slice(0, 300) : []));
+    }
+
     // ----- Phone designs (Design studio on the phone; the computer's AI makes them) -----
     if (p.startsWith('/api/design/')) {
       if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });

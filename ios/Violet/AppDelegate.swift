@@ -74,7 +74,7 @@ enum Store {
             }
             return list
         }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: listKey) }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: listKey); WidgetSync.update() }
     }
 
     static var current: Computer? { computers.first { $0.url == url?.absoluteString } }

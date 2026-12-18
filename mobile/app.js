@@ -98,6 +98,13 @@
   window.VioletApp = { api, show: (w) => show(w), native, reload, confirmIdentity, liveState,
     toggleTalk: () => (talkMode ? (rec ? stopListening(true) : talkNext()) : startTalk()), endTalk: () => endTalk(),
     sendText: (t) => send(String(t || '')), onReply: (fn) => { replyHooks.push(fn); }, isBusy: () => busy,
+    // Notes made in Offline Violet (iPhone app) → the computer's memory. Resolves with how many were added.
+    syncNotes: async (items) => {
+      const res = await api('/api/memory/import', { method: 'POST', json: { items: Array.isArray(items) ? items : [] } });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'sync failed');
+      return j.added || 0;
+    },
     // Things saved in Offline Violet (iPhone app) → send them one by one now that the computer is back
     sendQueued: async (list) => {
       for (const t of (Array.isArray(list) ? list : []).slice(0, 50)) {

@@ -1681,3 +1681,11 @@ body.custom-ui-on .app .shell { visibility: hidden; }
 .ls-offer { position: fixed; right: 18px; bottom: 18px; z-index: 9990; width: min(380px, calc(100vw - 36px)); padding: 16px; border-radius: 14px; background: var(--surface); backdrop-filter: blur(14px); border: 1px solid var(--border); box-shadow: 0 18px 50px rgba(0,0,0,.45); color: var(--text); }
 .ls-offer[hidden] { display: none; }
 .ls-offer p { margin: 6px 0 12px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+/* Health check */
+.hc-summary { font-weight: 600; margin: 8px 0; }
+.hc-summary.ok { color: #4ade80; } .hc-summary.warn { color: #fbbf24; } .hc-summary.fail { color: #f87171; }
+.hc-list h4 { margin: 14px 0 6px; font-size: 12px; letter-spacing: .06em; color: var(--muted); }
+.hc-row { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.hc-row b { font-size: 14px; } .hc-row p { margin: 2px 0 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.hc-dot { width: 9px; height: 9px; border-radius: 50%; background: #64748b; }
+.hc-row.ok .hc-dot { background: #4ade80; } .hc-row.warn .hc-dot { background: #fbbf24; } .hc-row.fail .hc-dot { background: #f87171; box-shadow: 0 0 8px #f87171; }

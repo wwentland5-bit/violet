@@ -34,6 +34,16 @@ enum OfflineStore {
         get { load("offline.timers", [OfflineTimer]()).filter { $0.endsAt > Date() } }
         set { save("offline.timers", newValue) }
     }
+    /// Reminders set offline (for syncing to the computer's memory)
+    static var reminders: [OfflineMessage] { get { load("offline.reminders", []) } set { save("offline.reminders", Array(newValue.suffix(200))) } }
+    /// When notes/reminders were last copied to a computer
+    static var syncedAt: Date { get { d.object(forKey: "offline.syncedAt") as? Date ?? .distantPast } set { d.set(newValue, forKey: "offline.syncedAt") } }
+    /// Notes and reminders not copied to a computer yet
+    static var unsynced: [[String: String]] {
+        let since = syncedAt
+        return notes.filter { $0.at > since }.map { ["kind": "note", "text": $0.text] }
+            + reminders.filter { $0.at > since }.map { ["kind": "reminder", "text": $0.text] }
+    }
     static var speak: Bool { get { d.object(forKey: "offline.speak") as? Bool ?? false } set { d.set(newValue, forKey: "offline.speak") } }
 }
 
@@ -170,6 +180,7 @@ final class OfflineTools: NSObject, UNUserNotificationCenterDelegate {
                 schedule(id: "timer-\(UUID().uuidString)", title: "⏱ \(label)", body: "Time's up!", after: secs)
                 var t = OfflineStore.timers; t.append(OfflineTimer(id: UUID().uuidString, label: label, endsAt: Date().addingTimeInterval(secs))); OfflineStore.timers = t
                 done.append("⏱ Timer: \(label), \(duration(secs))")
+                WidgetSync.update()
             case "remind":
                 let text = attrs["text"] ?? "Reminder"
                 var when: Date?
@@ -182,6 +193,7 @@ final class OfflineTools: NSObject, UNUserNotificationCenterDelegate {
                     schedule(id: "remind-\(UUID().uuidString)", title: "🔔 Violet", body: text, after: w.timeIntervalSinceNow)
                     let f = DateFormatter(); f.dateStyle = Calendar.current.isDateInToday(w) ? .none : .medium; f.timeStyle = .short
                     done.append("🔔 Reminder \(f.string(from: w)): \(text)")
+                    var r = OfflineStore.reminders; r.append(OfflineMessage(role: "reminder", text: "\(text) (\(f.string(from: w)))", at: Date())); OfflineStore.reminders = r
                 } else { done.append("⚠️ Couldn't set that reminder (the time didn't make sense).") }
             case "note":
                 if let text = attrs["text"], !text.isEmpty {

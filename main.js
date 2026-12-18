@@ -7,7 +7,7 @@
 // ============================================================
 const {
   app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain,
-  screen, nativeImage, dialog, shell, session, clipboard, Notification, powerSaveBlocker, safeStorage } = require('electron');
+  screen, nativeImage, dialog, shell, session, clipboard, Notification, powerSaveBlocker, safeStorage, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -1744,6 +1744,35 @@ function setupIpc() {
     try { return { ok: true, design: designGuide.parseDesign(text) }; } catch (err) { return { ok: false, error: err.message }; }
   });
 
+  // ---- Health check ----
+  const health = require('./health');
+  let lastHealth = null;
+  ipcMain.handle('health:run', async () => {
+    lastHealth = await health.runHealthCheck({
+      getSettings: () => settings, version: () => app.getVersion(),
+      updaterState: () => (updater ? updater.status() : {}),
+      claudePath: () => require('./claude').resolveClaudePath(settings.claudePath),
+      listLocalModels: (st) => localModelMod.listLocalModels(st),
+      runTailscale, phonePort: () => (phone && phone.port) || 0,
+      voiceStatus: () => voice.status(), input, stats: statsMod,
+      fleetList: async () => { try { return await fleet.list(); } catch { return []; } },
+      wakeInfo, systemPreferences
+    });
+    return lastHealth;
+  });
+  ipcMain.handle('health:report', () => (lastHealth ? health.reportText(lastHealth, app.getVersion()) : ''));
+  ipcMain.handle('health:fix', async (_e, id) => {
+    switch (id) {
+      case 'install-update': if (updater) updater.install(false); return { ok: true };
+      case 'check-update': if (updater) updater.check(true); return { ok: true, text: 'Checking for updates…' };
+      case 'phone-connect': try { await phoneConnectInfo(false); return { ok: true, text: 'Phone address turned on.' }; } catch (err) { return { ok: false, error: err.message }; }
+      case 'backup-now': backup.run({ quiet: false }).catch(() => {}); return { ok: true, text: 'Backing up…' };
+      case 'mac-accessibility': shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'); return { ok: true };
+      case 'mac-screen': shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'); return { ok: true };
+      default: return { ok: true, tab: id.replace(/^open-/, '') };   // the window opens that Settings tab
+    }
+  });
+
   // ---- Shared local AI ----
   ipcMain.handle('local:offers', () => localOffers());
   ipcMain.handle('local:use-remote', (_e, host, model) => { try { return useRemoteLocal(host, model); } catch (err) { return { ok: false, error: err.message }; } });
@@ -1935,6 +1964,22 @@ if (!app.requestSingleInstanceLock()) {
       themeName: () => settings.theme,
       version: () => app.getVersion(),
       tailnetOwner, findPeers, fleet, stats: statsMod, wakeInfo,
+      // Offline Violet (iPhone): notes and reminders made without a computer → memory here
+      memoryImport: (items) => {
+        const have = new Set(memory.list().map(m => String(m.text).toLowerCase()));
+        let added = 0;
+        for (const it of items) {
+          const text = String((it && it.text) || '').trim().slice(0, 500);
+          if (!text) continue;
+          const line = it.kind === 'reminder' ? `Reminder set on my phone: ${text}` : text;
+          if (have.has(line.toLowerCase())) continue;
+          memory.add(line, 'phone');
+          have.add(line.toLowerCase());
+          added++;
+        }
+        if (added) send('memory:changed');
+        return { ok: true, added };
+      },
       localAI: {
         target: () => localModelMod.cleanUrl(settings.localUrl),
         info: async () => { const r = await localModelMod.listLocalModels(settings); return { model: settings.localModel, kind: localModelMod.apiKind(settings.localUrl), models: r.ok ? r.models : [], error: r.ok ? undefined : r.error }; }

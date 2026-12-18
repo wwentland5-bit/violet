@@ -69,10 +69,15 @@ jobs:
           cat > ent.plist <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict><key>get-task-allow</key><false/></dict></plist>
+          <plist version="1.0"><dict><key>get-task-allow</key><false/><key>com.apple.security.application-groups</key><array><string>group.com.wentland.violet</string></array></dict></plist>
           PLIST
           sed -i '' 's/^          //' ent.plist
           xattr -cr out/Payload/Violet.app
+          # The widget is its own little app inside: sign it first, then the app around it
+          for X in out/Payload/Violet.app/PlugIns/*.appex; do
+            [ -d "$X" ] && codesign --force --sign - --entitlements ent.plist --timestamp=none "$X" && echo "signed $X"
+          done
+          ls out/Payload/Violet.app/PlugIns || echo "no widget found (check the build)"
           codesign --force --sign - --entitlements ent.plist --timestamp=none out/Payload/Violet.app
           codesign -dv out/Payload/Violet.app 2>&1 | head -5
           (cd out && zip -qry "../Violet-${{ steps.v.outputs.version }}-unsigned.ipa" Payload)

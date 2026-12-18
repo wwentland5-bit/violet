@@ -71,6 +71,8 @@ final class MainViewController: UIViewController {
                                                          options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP])
 
         // Address changed in the iOS Settings app while we were in the background
+        // Siri / Shortcuts / Action button asked for something
+        NotificationCenter.default.addObserver(self, selector: #selector(handleIntent), name: IntentRouter.notice, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appWentAway),
                                                name: UIApplication.didEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive),
@@ -78,6 +80,7 @@ final class MainViewController: UIViewController {
 
         if let url = Store.url { load(url) } else { showSetup() }
         lockIfNeeded(force: true)
+        if IntentRouter.pending != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.handleIntent() } }
         // Get the newest phone screens; the very first copy is shown right away
         let hadCopy = PhoneUI.cached != nil
         PhoneUI.refresh(force: !hadCopy) { [weak self] v in if v != nil, !hadCopy, self?.setupView.isHidden == true { self?.reload() } }
@@ -194,6 +197,9 @@ final class MainViewController: UIViewController {
     /// violet://connect?host=desktop-1gf5zqe.tail2f8439.ts.net&code=123456
     /// Saves the address and opens the phone app with the pairing code, which pairs by itself.
     func handleConnectLink(_ link: URL) {
+        // Widget links: violet://talk and violet://offline
+        if link.host == "talk" { loadViewIfNeeded(); IntentRouter.request(.talk); return }
+        if link.host == "offline" { loadViewIfNeeded(); showOfflineViolet(); return }
         let items = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (name: String) in items.first(where: { $0.name == name })?.value ?? "" }
         guard let base = Store.normalized(value("host")) else { return }
@@ -268,6 +274,7 @@ final class MainViewController: UIViewController {
             center.removePendingNotificationRequests(withIdentifiers: ids)
             DispatchQueue.main.async {
                 OfflineStore.timers = []
+                WidgetSync.update()
                 self.offlineView.refresh()
                 let a = UIAlertController(title: ids.isEmpty ? "Nothing was running" : "Cancelled \(ids.count) timer\(ids.count == 1 ? "" : "s") and reminder\(ids.count == 1 ? "" : "s")", message: nil, preferredStyle: .alert)
                 a.addAction(UIAlertAction(title: "OK", style: .default))
@@ -290,13 +297,59 @@ final class MainViewController: UIViewController {
 
     /// The connected page says it can (or can't) reach the computer
     private func connectionChanged(_ ok: Bool) {
+        pageConnected = ok
         if ok {
             notConnected.isHidden = true
+            syncOfflineNotes()
             offerQueue()
         } else if offlineView.isHidden && computersView.isHidden && setupView.isHidden {
             notConnected.set("Not connected to \(Store.current?.display ?? "your computer")")
             notConnected.isHidden = false
             view.bringSubviewToFront(notConnected)
+        }
+    }
+
+    // MARK: - Siri / Shortcuts / Action button
+
+    private var pageConnected = false
+    @objc private func handleIntent() {
+        guard let action = IntentRouter.pending else { return }
+        // Wait until the window is up (the intent can arrive while the app is launching)
+        guard view.window != nil else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.handleIntent() }; return }
+        IntentRouter.pending = nil
+        switch action {
+        case .talk:
+            if pageConnected && offlineView.isHidden {
+                webView.evaluateJavaScript("window.VioletApp && window.VioletApp.toggleTalk && window.VioletApp.toggleTalk()")
+            } else { showOfflineViolet() }
+        case .send(let text):
+            guard pageConnected else {
+                var q = OfflineStore.queue; q.append(text); OfflineStore.queue = q
+                showOfflineViolet()
+                let a = UIAlertController(title: "Saved for your computer", message: "Your computer isn't connected, so I'll send \"\(text)\" when it is.", preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "OK", style: .default))
+                present(a, animated: true)
+                return
+            }
+            webView.callAsyncJavaScript("if (window.VioletApp && window.VioletApp.sendText) { window.VioletApp.sendText(t); return true } return false",
+                                        arguments: ["t": text], in: nil, in: .page) { _ in }
+        }
+    }
+
+    /// Notes and reminders made in Offline Violet → the computer's memory (quietly)
+    private var syncing = false
+    private func syncOfflineNotes() {
+        let items = OfflineStore.unsynced
+        guard !items.isEmpty, !syncing else { return }
+        syncing = true
+        let started = Date()
+        webView.callAsyncJavaScript("return window.VioletApp && window.VioletApp.syncNotes ? await window.VioletApp.syncNotes(items) : -1",
+                                    arguments: ["items": items], in: nil, in: .page) { [weak self] result in
+            self?.syncing = false
+            if case .success(let v) = result, let n = v as? Int, n >= 0 {
+                OfflineStore.syncedAt = started
+                if n > 0 { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            }
         }
     }
 
@@ -350,7 +403,7 @@ final class MainViewController: UIViewController {
 
     private var lockView: LockView?
     private var wentAway: Date?
-    @objc private func appWentAway() { wentAway = Date() }
+    @objc private func appWentAway() { wentAway = Date(); WidgetSync.update() }
 
     private func lockIfNeeded(force: Bool = false) {
         guard Security.lockOnOpen, lockView == nil else { return }

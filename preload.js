@@ -30,6 +30,11 @@ contextBridge.exposeInMainWorld('violet', {
     guide: (description, opts) => ipcRenderer.invoke('design:guide', description, opts),
     parse: (text) => ipcRenderer.invoke('design:parse', text)
   },
+  health: {
+    run: () => ipcRenderer.invoke('health:run'),
+    report: () => ipcRenderer.invoke('health:report'),
+    fix: (id) => ipcRenderer.invoke('health:fix', id)
+  },
   system: {
     stats: () => ipcRenderer.invoke('system:stats'),
     computers: () => ipcRenderer.invoke('system:computers')

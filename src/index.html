@@ -418,6 +418,17 @@
           </div>
         </div>
 
+        <h3>Health check</h3>
+        <div class="hc-card">
+          <p class="hint">Tests everything on this computer (brain, phone link, voice, screen control, your other computers, backups) and tells you what to fix.</p>
+          <div class="row-buttons">
+            <button class="btn" id="hc-run">Run health check</button>
+            <button class="btn ghost small" id="hc-copy" hidden>Copy report</button>
+          </div>
+          <p class="hc-summary" id="hc-summary" aria-live="polite"></p>
+          <div class="hc-list" id="hc-list"></div>
+        </div>
+
         <h3>Backup</h3>
         <div class="upd-card">
           <div class="upd-top"><span class="upd-dot" id="bk-dot"></span><b>Backup of everything on GitHub</b><span class="upd-msg" id="bk-msg"></span></div>
@@ -842,5 +853,6 @@
   <script src="design.js"></script>
   <script src="ui-mode.js"></script>
   <script src="local-share.js"></script>
+  <script src="health.js"></script>
 </body>
 </html>

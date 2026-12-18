@@ -274,4 +274,4 @@ class ClaudeBridge {
   }
 }
 
-module.exports = { ClaudeBridge, friendlyError };
+module.exports = { ClaudeBridge, friendlyError, resolveClaudePath };

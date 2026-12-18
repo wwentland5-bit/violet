@@ -3,7 +3,7 @@ name: Violet
 options:
   bundleIdPrefix: com.wentland
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "17.0"
 targets:
   Violet:
     type: application
@@ -23,3 +23,26 @@ targets:
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGN_IDENTITY: ""
+        CODE_SIGN_ENTITLEMENTS: Violet/Violet.entitlements
+    dependencies:
+      - target: VioletWidget
+        embed: true
+  VioletWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: VioletWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wentland.violet.widget
+        MARKETING_VERSION: "1.4.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: VioletWidget/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+        CODE_SIGN_ENTITLEMENTS: VioletWidget/VioletWidget.entitlements
+        SKIP_INSTALL: "YES"
