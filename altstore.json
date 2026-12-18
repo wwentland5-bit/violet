@@ -14,6 +14,14 @@
       "tintColor": "#B388FF",
       "versions": [
         {
+          "version": "1.9.2",
+          "date": "2026-12-18T05:55:13Z",
+          "localizedDescription": "Fixed Face ID repeating: only one Face ID at a time, and the lock screen asks once.",
+          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.9.2/Violet-1.9.2-unsigned.ipa",
+          "size": 716447,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.9.1",
           "date": "2026-12-18T04:35:39Z",
           "localizedDescription": "Fixed Face ID asking over and over when unlocking. New in Security: lock-again timer, Lock now, remember Face ID for 2 minutes, hide Violet in the app switcher.",
@@ -84,14 +92,6 @@
           "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.3.0/Violet-1.3.0-unsigned.ipa",
           "size": 487547,
           "minOSVersion": "16.0"
-        },
-        {
-          "version": "1.2.0",
-          "date": "2026-12-13T21:46:42Z",
-          "localizedDescription": "Update alerts: Violet now tells you when a new version is out. Adds Check for updates in iPhone Settings \u2192 Violet.",
-          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.2.0/Violet-1.2.0-unsigned.ipa",
-          "size": 485346,
-          "minOSVersion": "16.0"
         }
       ],
       "appPermissions": {
@@ -101,11 +101,11 @@
           "NSCameraUsageDescription": "Take a photo to send to Violet."
         }
       },
-      "version": "1.9.1",
-      "versionDate": "2026-12-18T04:35:39Z",
-      "versionDescription": "Fixed Face ID asking over and over when unlocking. New in Security: lock-again timer, Lock now, remember Face ID for 2 minutes, hide Violet in the app switcher.",
-      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.9.1/Violet-1.9.1-unsigned.ipa",
-      "size": 713951
+      "version": "1.9.2",
+      "versionDate": "2026-12-18T05:55:13Z",
+      "versionDescription": "Fixed Face ID repeating: only one Face ID at a time, and the lock screen asks once.",
+      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.9.2/Violet-1.9.2-unsigned.ipa",
+      "size": 716447
     }
   ],
   "news": [],
