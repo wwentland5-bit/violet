@@ -14,6 +14,14 @@
       "tintColor": "#B388FF",
       "versions": [
         {
+          "version": "1.9.0",
+          "date": "2026-12-18T04:11:00Z",
+          "localizedDescription": "Siri and Shortcuts (Talk to Violet, Ask Violet, Send to my computer), Action button support, Home and Lock Screen widgets, offline notes and reminders sync to your computer. Needs iOS 17 or newer.",
+          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.9.0/Violet-1.9.0-unsigned.ipa",
+          "size": 709097,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.8.1",
           "date": "2026-12-18T03:37:14Z",
           "localizedDescription": "Settings in Offline Violet: tap the gear for read aloud, notes, things saved for your computer, cancel timers and reminders, clear the chat, Apple Intelligence, Face ID, your computers and updates. All without a computer.",
@@ -93,11 +101,11 @@
           "NSCameraUsageDescription": "Take a photo to send to Violet."
         }
       },
-      "version": "1.8.1",
-      "versionDate": "2026-12-18T03:37:14Z",
-      "versionDescription": "Settings in Offline Violet: tap the gear for read aloud, notes, things saved for your computer, cancel timers and reminders, clear the chat, Apple Intelligence, Face ID, your computers and updates. All without a computer.",
-      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.8.1/Violet-1.8.1-unsigned.ipa",
-      "size": 618398
+      "version": "1.9.0",
+      "versionDate": "2026-12-18T04:11:00Z",
+      "versionDescription": "Siri and Shortcuts (Talk to Violet, Ask Violet, Send to my computer), Action button support, Home and Lock Screen widgets, offline notes and reminders sync to your computer. Needs iOS 17 or newer.",
+      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.9.0/Violet-1.9.0-unsigned.ipa",
+      "size": 709097
     }
   ],
   "news": [],
