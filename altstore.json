@@ -14,6 +14,14 @@
       "tintColor": "#B388FF",
       "versions": [
         {
+          "version": "1.9.1",
+          "date": "2026-12-18T04:35:39Z",
+          "localizedDescription": "Fixed Face ID asking over and over when unlocking. New in Security: lock-again timer, Lock now, remember Face ID for 2 minutes, hide Violet in the app switcher.",
+          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.9.1/Violet-1.9.1-unsigned.ipa",
+          "size": 713951,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.9.0",
           "date": "2026-12-18T04:11:00Z",
           "localizedDescription": "Siri and Shortcuts (Talk to Violet, Ask Violet, Send to my computer), Action button support, Home and Lock Screen widgets, offline notes and reminders sync to your computer. Needs iOS 17 or newer.",
@@ -84,14 +92,6 @@
           "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.2.0/Violet-1.2.0-unsigned.ipa",
           "size": 485346,
           "minOSVersion": "16.0"
-        },
-        {
-          "version": "1.1.0",
-          "date": "2026-12-13T21:20:00Z",
-          "localizedDescription": "One-scan connect: scan the QR code on your PC.",
-          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.1.0/Violet-1.1.0-unsigned.ipa",
-          "size": 474097,
-          "minOSVersion": "16.0"
         }
       ],
       "appPermissions": {
@@ -101,11 +101,11 @@
           "NSCameraUsageDescription": "Take a photo to send to Violet."
         }
       },
-      "version": "1.9.0",
-      "versionDate": "2026-12-18T04:11:00Z",
-      "versionDescription": "Siri and Shortcuts (Talk to Violet, Ask Violet, Send to my computer), Action button support, Home and Lock Screen widgets, offline notes and reminders sync to your computer. Needs iOS 17 or newer.",
-      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.9.0/Violet-1.9.0-unsigned.ipa",
-      "size": 709097
+      "version": "1.9.1",
+      "versionDate": "2026-12-18T04:35:39Z",
+      "versionDescription": "Fixed Face ID asking over and over when unlocking. New in Security: lock-again timer, Lock now, remember Face ID for 2 minutes, hide Violet in the app switcher.",
+      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.9.1/Violet-1.9.1-unsigned.ipa",
+      "size": 713951
     }
   ],
   "news": [],
