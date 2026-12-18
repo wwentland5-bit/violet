@@ -74,18 +74,28 @@
   // Face ID / fingerprint check before risky things (only inside the apps; the app decides
   // whether to really ask, based on its Security setting). Resolves true/false.
   const authWait = {};
-  let authSeq = 0, authOkUntil = 0;
+  let authSeq = 0, authOkUntil = 0, authDeniedUntil = 0, authPending = null;
   window.__violetAuth = (id, ok) => { const f = authWait[id]; if (f) { delete authWait[id]; f(!!ok); } };
+  // Only ONE Face ID at a time: everything that asks while it's up shares that answer.
+  // A "no" (or cancel) is remembered for 10 s so queued taps don't each ask again (the Face ID loop).
   function confirmIdentity(reason, { remember = 0 } = {}) {
     const N = window.VioletNative;
     if (!nativeBridge || !N || !N.auth) return Promise.resolve(true);
     if (remember && Date.now() < authOkUntil) return Promise.resolve(true);
+    if (Date.now() < authDeniedUntil) return Promise.resolve(false);
+    if (authPending) return authPending.then((ok) => { if (ok && remember) authOkUntil = Math.max(authOkUntil, Date.now() + remember); return ok; });
     const id = ++authSeq;
-    return new Promise((resolve) => {
-      authWait[id] = (ok) => { if (ok && remember) authOkUntil = Date.now() + remember; resolve(ok); };
+    authPending = new Promise((resolve) => {
+      authWait[id] = (ok) => {
+        authPending = null;
+        if (ok && remember) authOkUntil = Date.now() + remember;
+        if (!ok) authDeniedUntil = Date.now() + 10000;
+        resolve(ok);
+      };
       native({ auth: { id, reason: String(reason).slice(0, 120) } });
       setTimeout(() => window.__violetAuth(id, false), 90000);
     });
+    return authPending;
   }
 
   // Reload: inside the apps, ask them (they show the newest phone screens, not this computer's copy)

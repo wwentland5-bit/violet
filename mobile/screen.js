@@ -94,7 +94,7 @@
     // keep actions in order (a click must land before the typing after it)
     actionChain = actionChain.then(async () => {
       // Face ID once, then 10 minutes of control without asking again
-      if (!(await app.confirmIdentity('Control your computer', { remember: 10 * 60000 }))) { flash('Not confirmed.'); return; }
+      if (!(await app.confirmIdentity('Control your computer', { remember: 10 * 60000 }))) { flash('Not confirmed. Wait a moment, then tap to try again.'); return; }
       try {
         const res = await app.api('/api/input', { method: 'POST', json: { ...a, display } });
         if (!res.ok) { const j = await res.json().catch(() => ({})); flash(j.error || 'That didn\'t work.'); }

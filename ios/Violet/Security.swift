@@ -41,7 +41,8 @@ enum Security {
     private(set) static var busy = false
     private(set) static var lastAuthEnded = Date.distantPast
     private static var approvedAt = Date.distantPast
-    static var justAuthenticated: Bool { busy || Date().timeIntervalSince(lastAuthEnded) < 2 }
+    static var justAuthenticated: Bool { busy || Date().timeIntervalSince(lastAuthEnded) < 4 }
+    private static var waiters: [(Bool) -> Void] = []
 
     /// "Face ID", "Touch ID" or "Passcode", for labels.
     static var methodName: String {
@@ -58,7 +59,7 @@ enum Security {
     /// `reuse`: skip the prompt if Face ID passed in the last 2 minutes (risky actions only).
     static func confirm(_ reason: String, reuse: Bool = false, done: @escaping (Bool) -> Void) {
         if reuse, rememberApproval, Date().timeIntervalSince(approvedAt) < 120 { done(true); return }
-        if busy { done(false); return }          // one Face ID sheet at a time
+        if busy { waiters.append(done); return }   // one Face ID sheet at a time; others share its answer
         let c = LAContext()
         c.localizedFallbackTitle = "Use Passcode"
         var err: NSError?
@@ -70,6 +71,8 @@ enum Security {
                 lastAuthEnded = Date()
                 if ok { approvedAt = Date() }
                 done(ok)
+                let w = waiters; waiters = []
+                w.forEach { $0(ok) }
             }
         }
     }
@@ -119,6 +122,10 @@ final class LockView: UIView {
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    private var autoAsked = false
+    /// The automatic Face ID when the lock appears: only once, then it waits for the button
+    func autoUnlock() { guard !autoAsked else { return }; autoAsked = true; unlock() }
 
     @objc func unlock() {
         Security.confirm("Unlock Violet") { [weak self] ok in

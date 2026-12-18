@@ -35,6 +35,7 @@ final class AppLock {
 
     /** True while the fingerprint / PIN prompt is up: leaving for it doesn't count as leaving Violet */
     static boolean busy = false;
+    private static final java.util.List<Result> waiters = new java.util.ArrayList<>();
     private static long approvedAt = 0;
 
     /** Risky actions: no new prompt if you passed one in the last 2 minutes */
@@ -51,9 +52,15 @@ final class AppLock {
     /** Ask the phone's lock. Calls back on the main thread. */
     static void confirm(Activity a, String reason, Result done) {
         if (!deviceSecure(a)) { done.done(true); return; }
-        if (busy) { done.done(false); return; }
+        if (busy) { waiters.add(done); return; }   // one prompt at a time; others share its answer
         busy = true;
-        Result r = ok -> { busy = false; if (ok) approvedAt = System.currentTimeMillis(); done.done(ok); };
+        Result r = ok -> {
+            busy = false;
+            if (ok) approvedAt = System.currentTimeMillis();
+            done.done(ok);
+            java.util.List<Result> w = new java.util.ArrayList<>(waiters); waiters.clear();
+            for (Result x : w) x.done(ok);
+        };
         if (Build.VERSION.SDK_INT >= 28) {
             BiometricPrompt.Builder b = new BiometricPrompt.Builder(a).setTitle("Violet").setSubtitle(reason);
             if (Build.VERSION.SDK_INT >= 30) {

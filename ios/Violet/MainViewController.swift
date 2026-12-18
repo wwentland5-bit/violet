@@ -406,6 +406,7 @@ final class MainViewController: UIViewController {
     private var lockView: LockView?
     private var wentAway: Date?
     private var privacyCover: PrivacyCover?
+    private var pendingAutoUnlock = false
     @objc private func appWentAway() { if !Security.busy { wentAway = Date() }; WidgetSync.update() }
 
     /// App switcher / Control Center: hide what's on screen (never for the Face ID sheet itself)
@@ -435,7 +436,10 @@ final class MainViewController: UIViewController {
         }
         view.addSubview(v)
         lockView = v
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { v.unlock() }
+        // Ask only once the app is really on screen (asking during launch fails and can repeat)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            if UIApplication.shared.applicationState == .active { v.autoUnlock() } else { self?.pendingAutoUnlock = true }
+        }
     }
 
     /// ⚙ → Security
@@ -478,6 +482,7 @@ final class MainViewController: UIViewController {
 
     @objc private func appBecameActive() {
         removePrivacyCover()
+        if pendingAutoUnlock, let v = lockView { pendingAutoUnlock = false; v.autoUnlock() }
         lockIfNeeded()
         // "Check for updates now" switch in iPhone Settings → Violet
         let d = UserDefaults.standard
