@@ -14,6 +14,14 @@
       "tintColor": "#B388FF",
       "versions": [
         {
+          "version": "1.8.1",
+          "date": "2026-12-18T03:37:14Z",
+          "localizedDescription": "Settings in Offline Violet: tap the gear for read aloud, notes, things saved for your computer, cancel timers and reminders, clear the chat, Apple Intelligence, Face ID, your computers and updates. All without a computer.",
+          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.8.1/Violet-1.8.1-unsigned.ipa",
+          "size": 618398,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.8.0",
           "date": "2026-12-18T02:59:24Z",
           "localizedDescription": "Offline Violet: chat with no computer using Apple on-device AI (iOS 26 with Apple Intelligence), timers and reminders as notifications, notes, and things saved for your computer that send when you reconnect. Plus a Not connected bar with Retry.",
@@ -85,11 +93,11 @@
           "NSCameraUsageDescription": "Take a photo to send to Violet."
         }
       },
-      "version": "1.8.0",
-      "versionDate": "2026-12-18T02:59:24Z",
-      "versionDescription": "Offline Violet: chat with no computer using Apple on-device AI (iOS 26 with Apple Intelligence), timers and reminders as notifications, notes, and things saved for your computer that send when you reconnect. Plus a Not connected bar with Retry.",
-      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.8.0/Violet-1.8.0-unsigned.ipa",
-      "size": 610337
+      "version": "1.8.1",
+      "versionDate": "2026-12-18T03:37:14Z",
+      "versionDescription": "Settings in Offline Violet: tap the gear for read aloud, notes, things saved for your computer, cancel timers and reminders, clear the chat, Apple Intelligence, Face ID, your computers and updates. All without a computer.",
+      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.8.1/Violet-1.8.1-unsigned.ipa",
+      "size": 618398
     }
   ],
   "news": [],
