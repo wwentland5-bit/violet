@@ -388,6 +388,38 @@ function listThemes() {
   return themes;
 }
 
+// ---------- Design studio: an AI makes any design from a description ----------
+const designGuide = require('./design-guide');
+let lastDesign = null;   // the preview waiting for Keep
+
+async function makeDesign(description, refine) {
+  description = String(description || '').trim();
+  if (!description) throw new Error('Describe the look you want first.');
+  const current = refine ? (getActiveTheme() || null) : null;
+  const base = current ? { ...current } : null;
+  if (base) { delete base.id; if (base.background) delete base.background.url; }
+  const text = await thinkOnce(designGuide.designPrompt(description, base), settings.designModel || 'sonnet');
+  const design = designGuide.parseDesign(text);
+  if (refine && current && /^ai-/.test(current.id)) design.__id = current.id;   // tweak keeps the same file
+  lastDesign = design;
+  return design;
+}
+
+function saveDesign(design) {
+  const d = designGuide.sanitizeDesign(design);
+  let id = design.__id && /^ai-[a-z0-9-]+$/.test(design.__id) ? design.__id : null;
+  if (!id) {
+    const slug = d.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'design';
+    id = 'ai-' + slug;
+    for (let n = 2; fs.existsSync(path.join(THEMES_DIR, id + '.json')); n++) id = `ai-${slug}-${n}`;
+  }
+  fs.writeFileSync(path.join(THEMES_DIR, id + '.json'), JSON.stringify(d, null, 2));
+  settings.theme = id;
+  saveSettings();
+  send('settings:changed', settings);
+  return { ok: true, id };
+}
+
 function importTheme(filePath) {
   if (!filePath || !filePath.toLowerCase().endsWith('.json')) {
     return { ok: false, error: 'Themes must be .json files.' };
@@ -402,7 +434,10 @@ function importTheme(filePath) {
     return { ok: false, error: 'A theme needs at least a "name" and a "colors" object.' };
   }
   const id = theme.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'theme';
-  fs.copyFileSync(filePath, path.join(THEMES_DIR, `${id}.json`));
+  if (typeof theme.css === 'string' && /@import|url\(\s*['"]?\s*(https?:|\/\/)/i.test(theme.css)) {
+    // A design from another AI that reaches out to the internet: save a cleaned copy
+    fs.writeFileSync(path.join(THEMES_DIR, `${id}.json`), JSON.stringify({ ...theme, css: designGuide.sanitizeDesign(theme).css }, null, 2));
+  } else fs.copyFileSync(filePath, path.join(THEMES_DIR, `${id}.json`));
 
   // If the theme uses a video/image background sitting next to it, copy that too.
   const src = theme.background && theme.background.src;
@@ -1627,6 +1662,20 @@ function setupIpc() {
 
   ipcMain.handle('themes:import-path', (_e, filePath) => importTheme(filePath));
   ipcMain.handle('themes:open-folder', () => shell.openPath(THEMES_DIR));
+
+  // ---- Design studio ----
+  ipcMain.handle('design:make', async (_e, description, refine) => {
+    try { return { ok: true, design: await makeDesign(description, refine) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('design:save', (_e, design) => {
+    try { return saveDesign(design || lastDesign); } catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('design:guide', (_e, description) => description && String(description).trim()
+    ? designGuide.designPrompt(description, null) : designGuide.GUIDE);
+  ipcMain.handle('design:parse', (_e, text) => {
+    try { return { ok: true, design: designGuide.parseDesign(text) }; } catch (err) { return { ok: false, error: err.message }; }
+  });
 
   // ---- HUD mode data ----
   ipcMain.handle('system:stats', async () => {

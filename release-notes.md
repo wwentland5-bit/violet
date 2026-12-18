@@ -1,3 +1,5 @@
-- HUD mode now shows your widget board: timers, lists, notes, articles, videos and websites sit in a Board panel right in the HUD, still live, draggable, and controlled by voice
-- Fixed: HUD mode could fail to open in 4.22.0
-- HUD fits laptop screens better (compact panels on shorter screens)
+- New: Design studio (Settings → Look). Describe any look ("hacker terminal with code rain", "cozy coffee shop") and Violet's AI designs it: colors, buttons, chat bubbles, fonts and even an animated background. Preview first, then keep it, try again or undo
+- "Change my current design": say what to change, like "darker" or "rounder buttons"
+- Copy the design guide for any other AI (ChatGPT, Gemini…) and paste its design back in
+- Animated backgrounds from designs run in a locked box with no internet and no access to Violet
+- Ctrl+Shift+0 always goes back to the default look

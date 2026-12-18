@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <!-- Strict security: only our own scripts run. Inline styles allowed so themes can add CSS. -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: https: http:; media-src 'self' file: https: http:; font-src 'self' file: data:; frame-src https: http:">
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: https: http:; media-src 'self' file: https: http:; font-src 'self' file: data:; frame-src 'self' file: https: http:">
   <title>Violet</title>
   <link rel="stylesheet" href="styles.css">
   <style id="theme-css"></style>
@@ -215,6 +215,30 @@
       </div>
 
       <div class="tab-panel" data-panel="look">
+        <h3>Design studio</h3>
+        <div class="ds-card">
+          <p class="hint">Describe any look and Violet's AI designs it: colors, buttons, chat bubbles, fonts, even an animated background. You see it right away and choose to keep it.</p>
+          <textarea id="ds-desc" rows="3" maxlength="2000" placeholder="For example: a hacker terminal, black with glowing green text and code raining down the background"></textarea>
+          <div class="ds-ideas" id="ds-ideas">
+            <button type="button">Hacker terminal with code rain</button>
+            <button type="button">Frosted glass, soft and bright</button>
+            <button type="button">Cozy coffee shop, warm browns</button>
+            <button type="button">Retro 90s desktop</button>
+            <button type="button">Deep space with drifting stars</button>
+            <button type="button">Minimal black and white</button>
+          </div>
+          <div class="row-buttons">
+            <button class="btn" id="ds-make">Design it</button>
+            <button class="btn ghost" id="ds-tweak" title="Changes the design you're using now">Change my current design</button>
+          </div>
+          <div class="row-buttons ds-other">
+            <button class="btn ghost small" id="ds-copy" title="Copies the guide (and what you typed) to paste into ChatGPT, Gemini or any AI">Copy guide for another AI</button>
+            <button class="btn ghost small" id="ds-paste">Paste a design from another AI…</button>
+          </div>
+          <p class="hint ds-status" id="ds-status" aria-live="polite"></p>
+          <p class="hint">If a design ever makes Violet hard to use, press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>0</kbd> to go back to the default look.</p>
+        </div>
+
         <h3>Themes</h3>
         <div class="theme-grid" id="theme-grid"></div>
         <div class="row-buttons">
@@ -746,6 +770,26 @@
     </footer>
   </section>
 
+  <!-- Design studio: preview bar + paste dialog -->
+  <div class="ds-preview" id="ds-preview" hidden role="status">
+    <span class="ds-p-text">Previewing <b id="ds-p-name"></b> <small id="ds-p-count"></small></span>
+    <button class="btn small" id="ds-keep">Keep it</button>
+    <button class="btn ghost small" id="ds-again">Try again</button>
+    <button class="btn ghost small" id="ds-undo">Undo</button>
+  </div>
+  <div class="bk-modal" id="ds-modal" hidden>
+    <div class="bk-dialog" role="dialog" aria-modal="true" aria-labelledby="ds-m-title">
+      <h3 id="ds-m-title">Paste a design</h3>
+      <p>Paste the whole reply from the other AI. Violet finds the design in it and shows you a preview first.</p>
+      <textarea id="ds-m-text" class="ds-m-text" spellcheck="false" placeholder='{ "name": "…", "colors": { … } }'></textarea>
+      <p class="bk-m-err" id="ds-m-err"></p>
+      <div class="row-buttons">
+        <button class="btn ghost small" id="ds-m-cancel">Cancel</button>
+        <button class="btn small" id="ds-m-ok">Preview</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Backup passcode dialog -->
   <div class="bk-modal" id="bk-modal" hidden>
     <div class="bk-dialog" role="dialog" aria-modal="true" aria-labelledby="bk-m-title">
@@ -763,5 +807,6 @@
   </div>
   <script src="hud-reactor.js"></script>
   <script src="hud.js"></script>
+  <script src="design.js"></script>
 </body>
 </html>

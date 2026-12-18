@@ -146,9 +146,44 @@ function applyTheme(theme) {
 
   // Optional extra CSS for advanced themes
   themeCssEl.textContent = typeof theme.css === 'string' ? theme.css : '';
+  applyScene(theme.scene);
   // Themes can switch on the HUD extras (reticle, readouts) with "hud": true
   document.body.classList.toggle('hud', theme.hud === true);
   document.body.dataset.theme = theme.id || '';
+}
+
+// ----- Scenes: a design's animated background script, run in a locked frame (scene.html) -----
+let sceneFrame = null, sceneTimer = 0;
+function applyScene(code) {
+  if (sceneFrame) { sceneFrame.remove(); sceneFrame = null; clearInterval(sceneTimer); }
+  if (typeof code !== 'string' || !code.trim()) return;
+  const f = document.createElement('iframe');
+  f.className = 'scene';
+  f.setAttribute('sandbox', 'allow-scripts');   // no same-origin: it can't reach Violet
+  f.setAttribute('aria-hidden', 'true');
+  f.tabIndex = -1;
+  f.src = 'scene.html';
+  f.addEventListener('load', () => {
+    f.contentWindow.postMessage({ violet: sceneState() }, '*');
+    f.contentWindow.postMessage({ type: 'code', code }, '*');
+  });
+  bgEl.after(f);
+  sceneFrame = f;
+  sceneTimer = setInterval(() => {
+    if (!sceneFrame || !sceneFrame.contentWindow) return;
+    sceneFrame.contentWindow.postMessage({ violet: sceneState(), paused: document.hidden || appEl.classList.contains('paused') }, '*');
+  }, 120);
+}
+function sceneState() {
+  const cs = getComputedStyle(document.documentElement);
+  const mic = document.getElementById('btn-mic');
+  return {
+    state: appEl.classList.contains('listening') ? 'listening' : appEl.classList.contains('speaking') ? 'speaking'
+      : (appEl.classList.contains('busy') || appEl.classList.contains('transcribing')) ? 'thinking' : 'idle',
+    level: mic ? parseFloat(mic.style.getPropertyValue('--level')) || 0 : 0,
+    accent: cs.getPropertyValue('--accent').trim() || '#b388ff',
+    accent2: cs.getPropertyValue('--accent-2').trim() || '#ffc46b'
+  };
 }
 
 function swatchFor(theme) {

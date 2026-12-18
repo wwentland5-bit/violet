@@ -1645,3 +1645,22 @@ body.hud-on .dash-board.in-hud .dash-empty span { border: 1px solid var(--hud-li
   .hud-foot { order: 5; flex: none; grid-template-columns: 1fr; gap: 12px; }
   .hud-clock small, .hud-log { display: none; }
 }
+
+/* Design scene layer (animated background script from a design) */
+.app > iframe.scene { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; z-index: -1; pointer-events: none; background: transparent; }
+/* Design studio */
+.ds-card textarea#ds-desc { width: 100%; box-sizing: border-box; resize: vertical; min-height: 70px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; line-height: 1.45; }
+.ds-ideas { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.ds-ideas button { font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; }
+.ds-ideas button:hover { color: var(--text); border-color: var(--accent); }
+.ds-other { margin-top: 2px; }
+.ds-status.err { color: #f87171; }
+.ds-card kbd { font: 11px var(--mono, monospace); padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; }
+.ds-preview { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 9998; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 16px; border-radius: 999px; background: rgba(12, 10, 24, .92); color: #f4f4f6; border: 1px solid rgba(255,255,255,.18); box-shadow: 0 12px 40px rgba(0,0,0,.45); font: 14px "Segoe UI", system-ui, sans-serif; }
+.ds-preview[hidden] { display: none; }
+.ds-preview small { color: #a8a8b3; }
+.ds-preview .btn { font-family: "Segoe UI", system-ui, sans-serif; }
+.ds-m-text { width: 100%; box-sizing: border-box; min-height: 180px; resize: vertical; font: 12px/1.5 ui-monospace, Menlo, monospace; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: rgba(0,0,0,.25); color: var(--text); }
+/* The preview bar keeps its own look so any design stays escapable */
+.ds-preview .btn { text-transform: none !important; letter-spacing: normal !important; font: 600 13px "Segoe UI", system-ui, sans-serif !important; color: #f4f4f6 !important; background: rgba(255,255,255,.08) !important; border: 1px solid rgba(255,255,255,.22) !important; box-shadow: none !important; border-radius: 999px !important; padding: 6px 12px !important; }
+.ds-preview #ds-keep { background: #b388ff !important; color: #12081f !important; border-color: #b388ff !important; }

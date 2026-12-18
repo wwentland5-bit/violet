@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- Violet scene host: runs a design's "scene" script in a locked box.
+     The iframe is sandboxed (no same-origin) and this page allows no network,
+     so a scene can only draw on its own canvas. Violet sends the script and
+     live state with postMessage. -->
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}canvas{display:block;width:100vw;height:100vh}</style>
+</head><body><canvas id="c"></canvas>
+<script>
+(function () {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const violet = { state: 'idle', level: 0, accent: '#b388ff', accent2: '#ffc46b',
+    reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches };
+  const frames = [], resizes = [];
+  let paused = false, started = false, last = performance.now(), drewStill = false, errors = 0;
+  function size() {
+    const d = Math.min(2, devicePixelRatio || 1);
+    canvas.width = Math.round(innerWidth * d); canvas.height = Math.round(innerHeight * d);
+    drewStill = false;
+    resizes.forEach(f => { try { f(canvas.width, canvas.height); } catch (e) { } });
+  }
+  addEventListener('resize', size);
+  const onFrame = (f) => { if (typeof f === 'function') frames.push(f); };
+  const onResize = (f) => { if (typeof f === 'function') resizes.push(f); };
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    if (paused || !started) return;
+    if (violet.reducedMotion && drewStill) return;
+    drewStill = true;
+    for (const f of frames) {
+      try { f(now / 1000, dt); } catch (e) { if (++errors > 30) frames.length = 0; }   // a broken scene stops itself
+    }
+  }
+  addEventListener('message', (e) => {
+    const m = e.data || {};
+    if (m.violet && typeof m.violet === 'object') Object.assign(violet, m.violet);
+    if ('paused' in m) paused = !!m.paused;
+    if (m.type === 'code' && !started && typeof m.code === 'string') {
+      started = true;
+      size();
+      try { new Function('canvas', 'ctx', 'violet', 'onFrame', 'onResize', m.code)(canvas, ctx, violet, onFrame, onResize); }
+      catch (err) { console.error('Scene error:', err); }
+    }
+  });
+  requestAnimationFrame(loop);
+})();
+</script></body></html>
