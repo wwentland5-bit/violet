@@ -48,6 +48,8 @@ class ControlCenter {
       pc: { name: os.hostname(), os: OS_NAME, version: this.version() },
       brain: s.brain === 'local' ? 'local' : 'claude',
       localModel: s.localModel || '',
+      localRemote: s.localRemote || null,                                  // using another computer's local AI
+      localOffers: this.localOffers ? this.localOffers() : [],             // computers sharing theirs
       speakMode: s.speakMode || 'voice',
       theme: s.theme || '',
       themes: this.listThemes().map(t => ({ id: t.id, name: t.name || t.id })),
@@ -66,6 +68,9 @@ class ControlCenter {
     const s = this.getSettings();
     const out = {};
     if (patch.brain === 'claude' || patch.brain === 'local') out.brain = patch.brain;
+    // Switch this computer to another of your computers' shared local AI (or back)
+    if (typeof patch.useRemoteLocal === 'string' && this.useRemoteLocal) this.useRemoteLocal(patch.useRemoteLocal);
+    if (patch.stopRemoteLocal === true && this.stopRemoteLocal) this.stopRemoteLocal();
     if (['off', 'voice', 'always'].includes(patch.speakMode)) out.speakMode = patch.speakMode;
     if (typeof patch.theme === 'string' && this.listThemes().some(t => t.id === patch.theme)) out.theme = patch.theme;
     if (typeof patch.alwaysOnTop === 'boolean') out.alwaysOnTop = patch.alwaysOnTop;

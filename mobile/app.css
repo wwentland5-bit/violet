@@ -366,3 +366,9 @@ body.not-connected:not(.native-offline) .nc-banner { display: flex; }
 .nc-banner .nc-dot { width: 8px; height: 8px; border-radius: 50%; background: #ff7373; box-shadow: 0 0 8px #ff7373; flex: none; }
 .nc-banner span:nth-child(2) { flex: 1; }
 .nc-banner button { font: 600 13px inherit; font-family: inherit; color: #fff; background: rgba(255,255,255,.16); border: 0; border-radius: 999px; padding: 7px 12px; min-height: 32px; }
+
+/* Shared local AI card in the control center */
+.cc-local { margin: 8px 0 4px; display: grid; gap: 6px; }
+.cc-local[hidden] { display: none; }
+.cc-local p { margin: 4px 0 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.cc-local button { min-height: 40px; border-radius: 12px; border: 1px solid var(--accent); background: transparent; color: var(--text); font: 600 14px inherit; font-family: inherit; }

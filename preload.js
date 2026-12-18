@@ -86,7 +86,12 @@ contextBridge.exposeInMainWorld('violet', {
   },
   local: {
     models: (override) => ipcRenderer.invoke('local:models', override),
-    test: () => ipcRenderer.invoke('local:test')
+    test: () => ipcRenderer.invoke('local:test'),
+    offers: () => ipcRenderer.invoke('local:offers'),
+    useRemote: (host, model) => ipcRenderer.invoke('local:use-remote', host, model),
+    stopRemote: () => ipcRenderer.invoke('local:stop-remote'),
+    offerNever: (host) => ipcRenderer.invoke('local:offer-never', host),
+    onOffer: (cb) => listen('local:offer', cb)
   },
   callMe: {
     status: () => ipcRenderer.invoke('callme:status'),

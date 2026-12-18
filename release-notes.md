@@ -1,3 +1,3 @@
-- Design studio can now change the whole interface, not just the colors: choose "New layout" (move things around) or "Whole new interface" (built from scratch by the AI)
-- Designs work on every platform: Windows, Mac, Linux, and the phone app (iPhone, Android, browser). Tick "Also make it for my phone", or use the new Design studio in the phone's Control center → Personalize
-- A whole new interface runs in a locked box and talks to Violet through a small safe bridge (send, talk, stats, widgets…). It always has a Classic button, and Ctrl+Shift+0 always gets you out
+- Share a local AI between your computers: turn on "Share this computer's local AI" (Settings → Brain) on the computer that runs Ollama or LM Studio
+- Your other computers find it and ask "Use it here?". Only computers on your own Tailscale account can use it, answers stream in, and your API key stays on the sharing computer
+- The phone's Control center offers the same switch for the computer it's connected to, and "Use this computer's own again" switches back

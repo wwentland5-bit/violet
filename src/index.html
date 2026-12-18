@@ -489,6 +489,17 @@
             <span class="bc-sub">Runs on this PC. Private, free, works offline. No web search or file reading.</span></label>
         </div>
 
+        <h3>Share between your computers</h3>
+        <div class="ls-card">
+          <div class="ls-remote" id="ls-remote" hidden>
+            <span id="ls-remote-text"></span>
+            <button class="btn small" id="ls-stop">Use this computer's own again</button>
+          </div>
+          <label class="toggle"><input type="checkbox" id="set-local-share"><span>Share this computer's local AI with my other computers (only my Tailscale account; your API key stays here)</span></label>
+          <div id="ls-offers"></div>
+          <p class="hint">A computer without a graphics card can use the model on your gaming PC: turn sharing on there, and Violet on your other computers asks if you want to use it.</p>
+        </div>
+
         <h3>Local model</h3>
         <details class="setup-steps">
           <summary>One-time setup (about 10 minutes)</summary>
@@ -780,6 +791,17 @@
     </footer>
   </section>
 
+  <!-- "Use another computer's local AI?" -->
+  <div class="ls-offer" id="ls-offer" hidden role="dialog" aria-labelledby="ls-o-title">
+    <b id="ls-o-title"></b>
+    <p id="ls-o-text"></p>
+    <div class="row-buttons">
+      <button class="btn small" id="ls-o-use">Use it</button>
+      <button class="btn ghost small" id="ls-o-later">Not now</button>
+      <button class="btn ghost small" id="ls-o-never">Don't ask again</button>
+    </div>
+  </div>
+
   <!-- Design studio: preview bar + paste dialog -->
   <div class="ds-preview" id="ds-preview" hidden role="status">
     <span class="ds-p-text">Previewing <b id="ds-p-name"></b> <small id="ds-p-count"></small></span>
@@ -819,5 +841,6 @@
   <script src="hud.js"></script>
   <script src="design.js"></script>
   <script src="ui-mode.js"></script>
+  <script src="local-share.js"></script>
 </body>
 </html>

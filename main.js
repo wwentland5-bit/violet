@@ -94,6 +94,10 @@ const DEFAULT_SETTINGS = {
   brain: 'claude',         // 'claude' (Claude Code, Pro plan) or 'local' (Ollama / LM Studio on this PC)
   localUrl: 'http://127.0.0.1:11434',  // Ollama; LM Studio is http://127.0.0.1:1234/v1
   localModel: '',          // e.g. gemma3:12b
+  localShare: false,       // let my other computers (same Tailscale account) use this computer's local AI
+  localRemote: null,       // { host, name } when this computer uses another computer's local AI
+  localSaved: null,        // this computer's own local settings, restored when that stops
+  localOfferNever: {},     // hosts whose "use my local AI?" offer was turned off
   localDeepModel: '',      // used with Deepthink; empty = same as localModel
   localKey: '',            // only for servers that need an API key
   localContext: 16384,     // Ollama context window (tokens)
@@ -1073,10 +1077,64 @@ async function findPeers() {
   const found = await Promise.all(peers.map(async (p) => {
     const host = String(p.DNSName).replace(/\.$/, '');
     const info = await fetchInfo(host);
-    return info ? { url: `https://${host}/`, name: info.name || host.split('.')[0], os: info.os || '', version: info.version || '', serverMode: !!info.serverMode, wake: info.wake } : null;
+    return info ? { url: `https://${host}/`, name: info.name || host.split('.')[0], os: info.os || '', version: info.version || '', serverMode: !!info.serverMode, wake: info.wake, localAI: info.localAI } : null;
   }));
   peersCache = { at: Date.now(), list: found.filter(Boolean) };
   return peersCache.list;
+}
+
+// ---------- Shared local AI (use another computer's Ollama / LM Studio) ----------
+const localModelMod = require('./local-model');
+
+function useRemoteLocal(host, model) {
+  host = String(host || '').toLowerCase();
+  const peer = (fleetCache || []).find(c => new URL(c.url).host.toLowerCase() === host);
+  if (!peer) throw new Error('That computer isn\'t online right now.');
+  if (!settings.localRemote) settings.localSaved = { localUrl: settings.localUrl, localModel: settings.localModel, localDeepModel: settings.localDeepModel, brain: settings.brain };
+  // LM Studio-style servers get /v1 here; the sharing computer strips it again
+  const v1 = peer.localAI && peer.localAI.kind === 'openai';
+  settings.localUrl = `https://${host}/api/local-ai/proxy${v1 ? '/v1' : ''}`;
+  settings.localModel = model || (peer.localAI && peer.localAI.model) || settings.localModel;
+  settings.localDeepModel = '';
+  settings.localRemote = { host, name: peer.name };
+  settings.brain = 'local';
+  saveSettings();
+  send('settings:changed', settings);
+  return { ok: true, name: peer.name, model: settings.localModel };
+}
+
+function stopRemoteLocal() {
+  const saved = settings.localSaved || {};
+  settings.localUrl = saved.localUrl || 'http://127.0.0.1:11434';
+  settings.localModel = saved.localModel || '';
+  settings.localDeepModel = saved.localDeepModel || '';
+  settings.brain = saved.brain === 'local' && saved.localModel ? 'local' : 'claude';
+  settings.localRemote = null;
+  settings.localSaved = null;
+  saveSettings();
+  send('settings:changed', settings);
+  return { ok: true };
+}
+
+/** Computers sharing a local AI that this one could use (not the one already in use). */
+function localOffers() {
+  return (fleetCache || []).filter(c => c.online && c.localAI && c.localAI.shared)
+    .map(c => ({ host: new URL(c.url).host.toLowerCase(), name: c.name, model: c.localAI.model, os: c.os }))
+    .filter(o => !(settings.localRemote && settings.localRemote.host === o.host));
+}
+
+// Ask once per session per computer: "GAMING-PC is sharing its local AI. Use it here?"
+const localAsked = new Set();
+function checkLocalOffers() {
+  fleet.list().then((l) => {
+    fleetCache = l;
+    for (const o of localOffers()) {
+      if (localAsked.has(o.host) || (settings.localOfferNever || {})[o.host]) continue;
+      localAsked.add(o.host);
+      send('local:offer', o);
+      break;
+    }
+  }, () => {});
 }
 
 // ---------- Your computers working together ----------
@@ -1686,6 +1744,14 @@ function setupIpc() {
     try { return { ok: true, design: designGuide.parseDesign(text) }; } catch (err) { return { ok: false, error: err.message }; }
   });
 
+  // ---- Shared local AI ----
+  ipcMain.handle('local:offers', () => localOffers());
+  ipcMain.handle('local:use-remote', (_e, host, model) => { try { return useRemoteLocal(host, model); } catch (err) { return { ok: false, error: err.message }; } });
+  ipcMain.handle('local:stop-remote', () => stopRemoteLocal());
+  ipcMain.handle('local:offer-never', (_e, host) => { settings.localOfferNever = { ...(settings.localOfferNever || {}), [String(host)]: true }; saveSettings(); return { ok: true }; });
+  setTimeout(checkLocalOffers, 45000);
+  setInterval(checkLocalOffers, 5 * 60000);
+
   // ---- HUD mode data ----
   ipcMain.handle('system:stats', async () => {
     const st = await statsMod.read();
@@ -1857,7 +1923,7 @@ if (!app.requestSingleInstanceLock()) {
       onIdle: phoneScreenIdle
     });
     const control = new ControlCenter({
-      getSettings: () => settings,
+      getSettings: () => settings, localOffers, useRemoteLocal, stopRemoteLocal,
       applySettings: (patch) => { setSettingsFn(patch); send('settings:changed', settings); },
       listThemes, input, clipboard, shell,
       version: () => app.getVersion()
@@ -1869,6 +1935,10 @@ if (!app.requestSingleInstanceLock()) {
       themeName: () => settings.theme,
       version: () => app.getVersion(),
       tailnetOwner, findPeers, fleet, stats: statsMod, wakeInfo,
+      localAI: {
+        target: () => localModelMod.cleanUrl(settings.localUrl),
+        info: async () => { const r = await localModelMod.listLocalModels(settings); return { model: settings.localModel, kind: localModelMod.apiKind(settings.localUrl), models: r.ok ? r.models : [], error: r.ok ? undefined : r.error }; }
+      },
       design: {
         make: (description, refine, scope) => makeDesign(description, refine, { scope, target: 'phone' }),
         save: (design) => saveDesign(design, { computer: false, phone: true }),

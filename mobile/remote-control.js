@@ -17,6 +17,12 @@
     return j;
   }
 
+  // Change a setting on the computer and redraw
+  async function post(patch) {
+    try { state = await call('/api/control', patch); render(); status(patch.useRemoteLocal ? 'Switched to the shared local AI.' : patch.stopRemoteLocal ? 'Back to this computer\'s own AI.' : ''); app.native({ haptic: 'success' }); }
+    catch (err) { status(friendly(err), true); }
+  }
+
   // ---------- Tabs ----------
   document.querySelectorAll('.sheet-tabs button').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('.sheet-tabs button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', String(x === b)); });
@@ -41,6 +47,25 @@
         b.disabled = key === 'phoneScreen' && order.indexOf(b.dataset.v) > order.indexOf(state.phoneScreen);
       });
     });
+    // Shared local AI: "using GAMING-PC's" / offers from your other computers
+    const box = $('cc-local');
+    box.innerHTML = '';
+    const offers = state.localOffers || [];
+    box.hidden = !state.localRemote && !offers.length;
+    if (state.localRemote) {
+      const p = document.createElement('p');
+      p.textContent = `Using ${state.localRemote.name}'s local AI (${state.localModel || 'model'})`;
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Use this computer\'s own again';
+      b.addEventListener('click', () => post({ stopRemoteLocal: true }));
+      box.append(p, b);
+    }
+    for (const o of offers.slice(0, 3)) {
+      const p = document.createElement('p');
+      p.textContent = `${o.name} is sharing its local AI${o.model ? ` (${o.model})` : ''}. Use it on ${state.pc.name}?`;
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = `Use ${o.name}'s AI`;
+      b.addEventListener('click', () => post({ useRemoteLocal: o.host }));
+      box.append(p, b);
+    }
     const sel = $('cc-theme');
     sel.innerHTML = '';
     for (const t of state.themes) {

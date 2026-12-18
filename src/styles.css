@@ -1673,3 +1673,11 @@ body.custom-ui-on .app .shell { visibility: hidden; }
 .ds-options { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: 8px 0 2px; }
 .ds-options .ds-scope { display: flex; align-items: center; gap: 10px; margin: 0; }
 .ds-options .ds-scope select { min-width: 260px; }
+/* Shared local AI */
+.ls-remote { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--accent); margin-bottom: 8px; }
+.ls-remote span { flex: 1; }
+.ls-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.ls-row span { flex: 1; }
+.ls-offer { position: fixed; right: 18px; bottom: 18px; z-index: 9990; width: min(380px, calc(100vw - 36px)); padding: 16px; border-radius: 14px; background: var(--surface); backdrop-filter: blur(14px); border: 1px solid var(--border); box-shadow: 0 18px 50px rgba(0,0,0,.45); color: var(--text); }
+.ls-offer[hidden] { display: none; }
+.ls-offer p { margin: 6px 0 12px; color: var(--muted); font-size: 14px; line-height: 1.45; }

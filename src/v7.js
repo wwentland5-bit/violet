@@ -283,6 +283,7 @@
     window.violet.phone.onEvent((e) => {
       if (e.type === 'paired') toast(`${e.name} is paired. You can talk to Violet from it now.`, 5000);
       if (e.type === 'error') toast(e.text, 6000);
+      if (e.type === 'local-share' && Date.now() - (window.__lsToast || 0) > 600000) { window.__lsToast = Date.now(); toast('Another of your computers is using this computer\'s local AI.', 5000); }
       if (e.type === 'fleet') toast(`${e.from} asked this computer to ${e.action === 'ask' ? 'answer a question' : e.action}.`, 6000);
       refreshPhoneStatus();
     });

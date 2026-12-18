@@ -47,11 +47,39 @@ class PhoneServer {
 
   get settings() { return this.getSettings(); }
 
+  /**
+   * Pass a model request to this computer's local AI server and stream the answer back.
+   * Only the model endpoints are allowed (chat, model list), nothing else on that server.
+   */
+  proxyLocalAI(req, res, rest) {
+    const base = this.localAI.target();                       // e.g. http://127.0.0.1:11434 or http://127.0.0.1:1234/v1
+    const openai = /\/v1$/i.test(base);
+    let sub = rest.replace(/^\/+/, '');
+    if (openai) sub = sub.replace(/^v1\//, '');               // the asking computer adds /v1 itself
+    const ok = openai ? /^(chat\/completions|models)(\?|$)/.test(sub) : /^api\/(chat|tags|show|version)(\?|$)/.test(sub);
+    if (!ok || !['GET', 'POST'].includes(req.method)) return this.json(res, 403, { error: 'Not allowed.' });
+    const target = new URL(base + '/' + sub);
+    const mod = target.protocol === 'https:' ? require('https') : require('http');
+    const headers = { 'Content-Type': req.headers['content-type'] || 'application/json' };
+    const key = this.settings.localKey;
+    if (openai && key) headers.Authorization = `Bearer ${key}`;   // the key never leaves this computer
+    const up = mod.request(target, { method: req.method, headers }, (r) => {
+      res.writeHead(r.statusCode || 502, { 'Content-Type': r.headers['content-type'] || 'application/json', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      r.pipe(res);
+    });
+    up.on('error', (e) => { if (!res.headersSent) this.json(res, 502, { error: 'This computer\'s local AI isn\'t running (' + e.message + ').' }); else res.end(); });
+    res.on('close', () => up.destroy());
+    this.onEvent({ type: 'local-share', from: String(req.headers['tailscale-user-name'] || 'another computer') });
+    req.pipe(up);
+  }
+
   /** Public facts about this computer (shown in the phone's computer list). */
   info() {
     const os = require('os');
     return { app: 'Violet', name: os.hostname(), os: ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux' })[process.platform] || process.platform,
-      version: this.version ? this.version() : '', serverMode: !!this.settings.serverMode, autoPair: this.settings.phoneAutoPair !== false };
+      version: this.version ? this.version() : '', serverMode: !!this.settings.serverMode, autoPair: this.settings.phoneAutoPair !== false,
+      localAI: this.settings.localShare && this.settings.localModel && !this.settings.localRemote
+        ? { shared: true, model: this.settings.localModel, kind: /\/v1\/?$/i.test(String(this.settings.localUrl || '')) ? 'openai' : 'ollama' } : undefined };
   }
 
   /** Is this request from the same Tailscale account this computer is signed into? */
@@ -185,6 +213,16 @@ class PhoneServer {
       // Your own devices also learn how to wake this computer later
       if (this.wakeInfo && (this.device(req) || await this.sameAccount(req))) info.wake = this.wakeInfo();
       return this.json(res, 200, info);
+    }
+
+    // ----- Shared local AI: another of MY computers uses this computer's Ollama / LM Studio -----
+    // Only for the same Tailscale account, only when "Share this computer's local AI" is on.
+    if (p.startsWith('/api/local-ai/')) {
+      if (!(await this.sameAccount(req))) return this.json(res, 401, { error: 'Only your own computers can use this.' });
+      if (!this.settings.localShare || !this.localAI) return this.json(res, 403, { error: 'This computer isn\'t sharing its local AI.' });
+      if (p === '/api/local-ai/info' && req.method === 'GET') return this.json(res, 200, await this.localAI.info());
+      if (p.startsWith('/api/local-ai/proxy/')) return this.proxyLocalAI(req, res, p.slice('/api/local-ai/proxy/'.length) + url.search);
+      return this.json(res, 404, { error: 'Not found' });
     }
 
     // ----- Phone designs (Design studio on the phone; the computer's AI makes them) -----
