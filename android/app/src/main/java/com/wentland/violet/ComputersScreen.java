@@ -46,6 +46,7 @@ final class ComputersScreen extends ScrollView {
         void addComputer();             // the setup screen
         void checkUpdates();
         void close();                   // back to the open computer
+        void offline();                 // Offline Violet
     }
 
     private static final int BG = 0xFF100E1C, SURFACE = 0xFF1A1730, TEXT = 0xFFF4F4F6, MUTED = 0xFFA8A8B3, ACCENT = 0xFFB388FF;
@@ -103,6 +104,9 @@ final class ComputersScreen extends ScrollView {
         Button add = button("Add a computer");
         add.setOnClickListener(v -> host.addComputer());
         box.addView(add, buttonParams());
+        Button off = button("Use Violet offline");
+        off.setOnClickListener(v -> { stop(); host.offline(); });
+        box.addView(off, buttonParams());
         Button upd = button("Check for app updates");
         upd.setOnClickListener(v -> host.checkUpdates());
         box.addView(upd, buttonParams());

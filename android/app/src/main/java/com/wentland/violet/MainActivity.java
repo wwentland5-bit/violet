@@ -180,7 +180,7 @@ public class MainActivity extends Activity {
 
         web.addJavascriptInterface(new Bridge(), "VioletAndroid");
         // Same bridge shape as the iPhone app, ready before the page's own scripts run
-        String shim = "window.VioletNative={version:'" + BuildConfig.VERSION_NAME + "',platform:'android',auth:true};" +
+        String shim = "window.VioletNative={version:'" + BuildConfig.VERSION_NAME + "',platform:'android',auth:true,offlineScreen:true};" +
                 "window.webkit=window.webkit||{};window.webkit.messageHandlers={violet:{postMessage:function(m){VioletAndroid.post(JSON.stringify(m));}}};";
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             WebViewCompat.addDocumentStartJavaScript(web, shim, Collections.singleton("*"));
@@ -297,6 +297,7 @@ public class MainActivity extends Activity {
     }
 
     private void load(String base, String pairCode) {
+        if (offlineScreen != null && offlineScreen.getVisibility() == View.VISIBLE) { ui.removeCallbacks(backCheck); offlineScreen.hide(); }
         setCurrent(base);
         String target = pairCode == null ? base : base + "?pair=" + pairCode;
         showWebOnly();
@@ -373,6 +374,9 @@ public class MainActivity extends Activity {
                     if (m.optBoolean("changeAddress")) showSetup(currentUrl() != null);
                     if (m.optBoolean("openSettings")) showAppSettings();
                     if (m.optBoolean("reload") && currentUrl() != null) load(currentUrl(), null);
+                    if (m.has("connection") && m.optBoolean("connection")) connectedAgain();
+                    if (m.optBoolean("openOffline")) showOfflineViolet();
+                    if (m.has("notesSynced")) prefs.edit().putLong("offline.syncedAt", prefs.getLong("offline.syncPending", System.currentTimeMillis())).apply();
                     JSONObject auth = m.optJSONObject("auth");
                     if (auth != null) {
                         int id = auth.optInt("id");
@@ -421,15 +425,16 @@ public class MainActivity extends Activity {
 
     private void showAppSettings() {
         JSONObject cur = currentComputer();
-        String[] items = { "Your computers (" + computers().length() + ")", "Add a computer", "Security", "Check for updates", "Reload" };
+        String[] items = { "Your computers (" + computers().length() + ")", "Add a computer", "Offline Violet (no computer)", "Security", "Check for updates", "Reload" };
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Violet " + BuildConfig.VERSION_NAME + (cur != null ? " · " + label(cur) : "") + (usingBundle ? " · screens " + uiVersion(String.valueOf(cachedUi())) : ""))
                 .setItems(items, (d, which) -> {
                     switch (which) {
                         case 0: showComputers(); break;
                         case 1: showSetup(true); break;
-                        case 2: showSecurity(); break;
-                        case 3: checkForUpdate(true); refreshUi(true, () -> { if (currentUrl() != null) load(currentUrl(), null); }); break;
+                        case 2: showOfflineViolet(); break;
+                        case 3: showSecurity(); break;
+                        case 4: checkForUpdate(true); refreshUi(true, () -> { if (currentUrl() != null) load(currentUrl(), null); }); break;
                         default: if (currentUrl() != null) load(currentUrl(), null);
                     }
                 })
@@ -568,9 +573,64 @@ public class MainActivity extends Activity {
             @Override public void addComputer() { showSetup(true); }
             @Override public void checkUpdates() { checkForUpdate(true); refreshUi(true, null); }
             @Override public void close() { computersScreen.setVisibility(View.GONE); if (currentUrl() == null) showSetup(false); }
+            @Override public void offline() { showOfflineViolet(); }
         });
         offlineView = computersScreen;
         root.addView(offlineView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        offlineScreen = new OfflineScreen(this, new OfflineScreen.Host() {
+            @Override public void close() { leaveOffline(); }
+            @Override public void computers() { leaveOffline(); }
+        });
+        root.addView(offlineScreen, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    // ---------- Offline Violet ----------
+    private OfflineScreen offlineScreen;
+    private final Runnable backCheck = new Runnable() {
+        @Override public void run() {
+            if (offlineScreen.getVisibility() != View.VISIBLE || currentUrl() == null) return;
+            final String base = currentUrl();
+            new Thread(() -> { String v = probe(base); ui.post(() -> offlineScreen.setComputerBack(v != null)); }).start();
+            ui.postDelayed(this, 10000);
+        }
+    };
+    private void showOfflineViolet() {
+        computersScreen.stop();
+        computersScreen.setVisibility(View.GONE);
+        offlineScreen.show();
+        ui.removeCallbacks(backCheck);
+        ui.post(backCheck);
+    }
+    private void leaveOffline() {
+        ui.removeCallbacks(backCheck);
+        offlineScreen.hide();
+        if (computers().length() == 0) showSetup(false); else computersScreen.showBrowse();
+    }
+
+    /** The page says the computer answers again: copy offline notes, offer to send saved requests */
+    private boolean queueAsked = false;
+    private void connectedAgain() {
+        JSONArray notes = OfflineScreen.unsynced(prefs);
+        if (notes.length() > 0) {
+            final long started = System.currentTimeMillis();
+            web.evaluateJavascript("window.VioletApp && VioletApp.syncNotes ? VioletApp.syncNotes(" + notes + ").then(function(n){VioletAndroid.post(JSON.stringify({notesSynced:n}))}).catch(function(){}) : 0", null);
+            prefs.edit().putLong("offline.syncPending", started).apply();
+        }
+        JSONArray q = OfflineScreen.queue(prefs);
+        if (q.length() == 0 || queueAsked) return;
+        queueAsked = true;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.min(5, q.length()); i++) sb.append("• ").append(q.optString(i)).append("\n");
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Send " + q.length() + " saved item" + (q.length() == 1 ? "" : "s") + " to your computer?")
+                .setMessage(sb.toString().trim())
+                .setNegativeButton("Later", (d, w) -> queueAsked = false)
+                .setPositiveButton("Send", (d, w) -> {
+                    web.evaluateJavascript("window.VioletApp && VioletApp.sendQueued ? (VioletApp.sendQueued(" + q + "), true) : false", (res) -> {
+                        if ("true".equals(res)) OfflineScreen.clearQueue(prefs);
+                        queueAsked = false;
+                    });
+                }).show();
     }
 
     private void showOffline(String why) {

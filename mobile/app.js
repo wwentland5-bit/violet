@@ -116,6 +116,10 @@
   // The new iPhone app shows its own "Not connected" bar with Offline Violet
   if (window.VioletNative && window.VioletNative.offline) document.body.classList.add('native-offline');
   document.getElementById('nc-retry').addEventListener('click', () => { setConn(true, 'Connecting…'); start(); });
+  if (window.VioletNative && window.VioletNative.offlineScreen) {
+    document.getElementById('nc-offline').hidden = false;
+    document.getElementById('nc-offline').addEventListener('click', () => native({ openOffline: true }));
+  }
   let lastConn = null;
   function setConn(ok, text) {
     $('conn-dot').classList.toggle('off', !ok);
