@@ -14,6 +14,14 @@
       "tintColor": "#B388FF",
       "versions": [
         {
+          "version": "1.10.0",
+          "date": "2026-12-19T01:51:25Z",
+          "localizedDescription": "Your Violet chat now follows you: open Violet on another computer and the conversation comes with you.",
+          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.10.0/Violet-1.10.0-unsigned.ipa",
+          "size": 716374,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.9.3",
           "date": "2026-12-19T00:25:15Z",
           "localizedDescription": "Opens much faster: Violet shows right away with your last chat instead of waiting on a network check.",
@@ -84,14 +92,6 @@
           "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.5.0/Violet-1.5.0-unsigned.ipa",
           "size": 530047,
           "minOSVersion": "16.0"
-        },
-        {
-          "version": "1.4.0",
-          "date": "2026-12-15T01:13:20Z",
-          "localizedDescription": "Connect several computers (Windows and Mac) and switch between them from the gear menu. Tap Add a computer, then scan its QR code.",
-          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.4.0/Violet-1.4.0-unsigned.ipa",
-          "size": 499914,
-          "minOSVersion": "16.0"
         }
       ],
       "appPermissions": {
@@ -101,11 +101,11 @@
           "NSCameraUsageDescription": "Take a photo to send to Violet."
         }
       },
-      "version": "1.9.3",
-      "versionDate": "2026-12-19T00:25:15Z",
-      "versionDescription": "Opens much faster: Violet shows right away with your last chat instead of waiting on a network check.",
-      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.9.3/Violet-1.9.3-unsigned.ipa",
-      "size": 716098
+      "version": "1.10.0",
+      "versionDate": "2026-12-19T01:51:25Z",
+      "versionDescription": "Your Violet chat now follows you: open Violet on another computer and the conversation comes with you.",
+      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.10.0/Violet-1.10.0-unsigned.ipa",
+      "size": 716374
     }
   ],
   "news": [],
