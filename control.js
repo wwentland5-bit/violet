@@ -57,7 +57,7 @@ class ControlCenter {
       phoneScreen: s.phoneScreen || 'off',
       alwaysOnTop: !!s.alwaysOnTop,
       can: {
-        media: process.platform !== 'darwin',     // Mac: volume only
+        media: true,                              // Windows keys, Mac helper, Linux playerctl
         cancelShutdown: process.platform === 'win32'
       }
     };
@@ -105,7 +105,7 @@ class ControlCenter {
       case 'playPause': case 'next': case 'previous': {
         if (p === 'win32') return key({ playPause: 0xB3, next: 0xB0, previous: 0xB1 }[action]);
         if (p === 'linux') return run('playerctl', [{ playPause: 'play-pause', next: 'next', previous: 'previous' }[action]]);
-        throw Object.assign(new Error('Media buttons aren\'t available on Mac yet.'), { status: 400 });
+        return this.input.media(action);   // Mac: the input helper presses the real media key
       }
       case 'lock':
         if (p === 'win32') return run('rundll32.exe', ['user32.dll,LockWorkStation']);

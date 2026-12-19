@@ -19,11 +19,15 @@
 
   // ---------- API ----------
   async function api(path, opts = {}) {
+    // opts.timeout (ms): give up instead of hanging while the phone's VPN wakes up
+    const ctl = opts.timeout ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), opts.timeout) : null;
     const res = await fetch(path, {
       ...opts,
+      signal: ctl ? ctl.signal : opts.signal,
       headers: { ...(opts.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(opts.json ? { 'Content-Type': 'application/json' } : {}) },
       body: opts.json ? JSON.stringify(opts.json) : opts.body
-    });
+    }).finally(() => { if (timer) clearTimeout(timer); });
     if (res.status === 401) { forgetPairing(); throw new Error('This phone needs to be paired again.'); }
     return res;
   }
@@ -539,24 +543,51 @@
   player.addEventListener('ended', () => { if (talkMode) setTimeout(talkNext, 250); });
 
   // ---------- Start ----------
+  // Last answer from this computer, kept on the phone so the chat shows up instantly next launch
+  const HELLO_KEY = 'violet.hello.' + location.host;
+  let retryTimer = null, startSeq = 0;
+  function renderHello(data, fromCache) {
+    window.__violetHello = data;   // for scripts that load after this (design.js)
+    window.dispatchEvent(new CustomEvent('violet:hello', { detail: data }));  // personalize.js: match the PC theme
+    if (!fromCache) native({ pcInfo: { name: data.pcName || '', os: data.pcOs || '', version: data.pcVersion || '' } });   // iPhone app: name this computer in its list
+    if (busy) return;   // don't wipe a reply that's streaming in
+    messages.innerHTML = '';
+    for (const m of (data.history || []).slice(-20)) addMsg(m.role === 'user' ? 'user' : 'assistant', m.text);
+    emptyState();
+  }
   async function start() {
+    const seq = ++startSeq;
+    clearTimeout(retryTimer);
     show('chat');
     setSpeakBtn();
     setMicState();
+    // 1. Show the chat from last time right away (no waiting on the network)
+    if (seq === 1) {
+      try {
+        const cached = JSON.parse(localStorage.getItem(HELLO_KEY) || 'null');
+        if (cached) { renderHello(cached, true); $('conn-text').textContent = 'Connecting…'; }
+      } catch { /* no copy yet */ }
+    }
+    // 2. Then get the real thing
     try {
-      const data = await (await api('/api/hello')).json();
-      window.__violetHello = data;   // for scripts that load after this (design.js)
-      window.dispatchEvent(new CustomEvent('violet:hello', { detail: data }));  // personalize.js: match the PC theme
-      native({ pcInfo: { name: data.pcName || '', os: data.pcOs || '', version: data.pcVersion || '' } });   // iPhone app: name this computer in its list
-      messages.innerHTML = '';
-      for (const m of (data.history || []).slice(-20)) addMsg(m.role === 'user' ? 'user' : 'assistant', m.text);
-      emptyState();
+      const data = await (await api('/api/hello', { timeout: 10000 })).json();
+      if (seq !== startSeq) return;
+      renderHello(data, false);
       setConn(true, 'Connected to your PC');
       (data.calls || []).filter(c => LIVE.includes(c.status) || c.status === 'pending').forEach(renderCall);
+      try {
+        localStorage.setItem(HELLO_KEY, JSON.stringify({ history: (data.history || []).slice(-20), pcTheme: data.pcTheme || '',
+          pcName: data.pcName || '', pcOs: data.pcOs || '', pcVersion: data.pcVersion || '', name: data.name, device: data.device }));
+      } catch { /* storage full */ }
     } catch (err) {
-      if (token) { emptyState(); setConn(false, 'Can\'t reach your PC'); }
+      if (seq !== startSeq || !token) return;
+      if (!messages.children.length) emptyState();
+      setConn(false, 'Can\'t reach your PC');
+      // Keep trying quietly; the moment the computer answers, you're connected
+      retryTimer = setTimeout(() => { if (!document.hidden) start(); }, 6000);
     }
   }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && lastConn === false && token) start(); });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 

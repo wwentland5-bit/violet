@@ -12,11 +12,27 @@
 import Foundation
 import CoreGraphics
 import ApplicationServices
+import AppKit
 
 setvbuf(stdout, nil, _IOLBF, 0)
 func say(_ s: String) { print(s); fflush(stdout) }
 
 struct Fail: Error { let message: String }
+
+/// Play/pause, next, previous: the same "system" key events the Mac keyboard's media keys send.
+func media(_ name: String) throws {
+    let codes = ["playPause": 16, "next": 17, "previous": 18]   // NX_KEYTYPE_PLAY / NEXT / PREVIOUS
+    guard let k = codes[name] else { throw Fail(message: "Unknown media key \(name)") }
+    for down in [true, false] {
+        let flags = NSEvent.ModifierFlags(rawValue: down ? 0xa00 : 0xb00)
+        let data1 = (k << 16) | ((down ? 0xa : 0xb) << 8)
+        guard let e = NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: flags,
+                                         timestamp: 0, windowNumber: 0, context: nil,
+                                         subtype: 8, data1: data1, data2: -1) else { throw Fail(message: "Couldn't make the media key") }
+        e.cgEvent?.post(tap: .cghidEventTap)
+        usleep(20000)
+    }
+}
 
 // Windows VK → Mac virtual keycode
 let keyMap: [Int: CGKeyCode] = {
@@ -158,6 +174,7 @@ while let line = readLine() {
         case "scroll": scroll(pt(c), notches: (c["amount"] as? NSNumber)?.intValue ?? 0)
         case "type": type(decoded())
         case "keys": combo((c["vks"] as? [NSNumber] ?? []).map { $0.intValue })
+        case "media": try media(c["key"] as? String ?? "")
         case "waitmods": waitMods((c["ms"] as? NSNumber)?.intValue ?? 1500)
         case "open":
             let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/open"); p.arguments = [decoded()]

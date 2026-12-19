@@ -145,17 +145,15 @@ final class MainViewController: UIViewController {
             self?.webView.load(URLRequest(url: target, cachePolicy: pair == nil ? .reloadRevalidatingCacheData : .reloadIgnoringLocalCacheData, timeoutInterval: 15))
         }
         guard let ui = PhoneUI.cached else { fromComputer(); return }
+        // Fast start: show the saved phone screens RIGHT AWAY (they show your last chat and
+        // connect by themselves). Before, the app waited up to 8 s for a network check first.
+        usingBundle = true
+        webView.loadHTMLString(ui.html, baseURL: target)   // counts as the computer's own page
+        // Meanwhile, in the background: does this computer have even newer screens?
         Probe.info(url) { [weak self] s in
-            guard let self, self.loadedURL == url else { return }
-            if s.state == .offline {
-                self.showOffline(NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotConnectToHost,
-                                         userInfo: [NSLocalizedDescriptionKey: "The computer didn't answer."]))
-                return
-            }
-            if !s.version.isEmpty, versionIsNewer(s.version, than: ui.version) { fromComputer(); return }
-            if !s.version.isEmpty { Store.update(url: url.absoluteString, name: s.name, os: s.os, version: s.version) }
-            self.usingBundle = true
-            self.webView.loadHTMLString(ui.html, baseURL: target)   // counts as the computer's own page
+            guard let self, self.loadedURL == url, s.state != .offline, !s.version.isEmpty else { return }
+            Store.update(url: url.absoluteString, name: s.name, os: s.os, version: s.version)
+            if versionIsNewer(s.version, than: ui.version) { fromComputer() }
         }
     }
     private var usingBundle = false

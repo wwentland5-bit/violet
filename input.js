@@ -286,6 +286,7 @@ class InputDriver {
   scroll(x, y, amount) { return this.send({ op: 'scroll', x, y, amount }); }
   type(text) { return this.send({ op: 'type', b64: b64(text) }); }
   keys(vks) { return this.send({ op: 'keys', vks }); }
+  media(key) { return this.send({ op: 'media', key }); }   // Mac helper: playPause / next / previous
   waitMods(ms = 1500) { return this.send({ op: 'waitmods', ms }); }
   open(target) { return this.send({ op: 'open', b64: b64(target) }); }
 
