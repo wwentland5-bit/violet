@@ -1046,19 +1046,10 @@ function savePersonalPrompt({ likes, prompt, activate = true }) {
 }
 
 // ---------- Tailscale: find this PC's address, make sure the phone app is served ----------
-const TAILSCALE_PATHS = ['tailscale', 'C:\\Program Files\\Tailscale\\tailscale.exe', '/usr/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale'];
-function runTailscale(args) {
-  return new Promise((resolve, reject) => {
-    const tryAt = (i) => {
-      if (i >= TAILSCALE_PATHS.length) { reject(new Error('Tailscale isn\'t installed on this PC (or not in the usual place).')); return; }
-      execFile(TAILSCALE_PATHS[i], args, { timeout: 15000, windowsHide: true }, (err, stdout, stderr) => {
-        if (err && (err.code === 'ENOENT' || err.code === 'EACCES')) return tryAt(i + 1);
-        if (err) return reject(new Error((stderr || stdout || err.message).trim().split('\n').slice(0, 4).join(' ')));
-        resolve(stdout);
-      });
-    };
-    tryAt(0);
-  });
+const ts = require('./tailscale');   // Windows / Mac / Linux, incl. the Mac app's no-terminal problem
+async function runTailscale(args) {
+  if (args[0] === 'status' && args.includes('--json')) return JSON.stringify(await ts.status());
+  return ts.run(args);
 }
 // Who this computer's Tailscale account is (for automatic pairing), cached 5 min
 let ownerCache = { at: 0, login: '' };
@@ -1202,18 +1193,16 @@ async function phoneConnectInfo(withPairing = true) {
     if (!out.host) throw new Error('Tailscale didn\'t report this PC\'s name. Turn on MagicDNS in the Tailscale admin page.');
     // Is port 443 already pointing at Violet's phone server?
     const port = settings.phonePort || 7777;
-    let serveText = '';
-    try { serveText = await runTailscale(['serve', 'status']); } catch { /* treat as not serving */ }
-    out.serving = serveText.includes(`127.0.0.1:${port}`) || serveText.includes(`localhost:${port}`);
+    out.serving = await ts.serving(port);
     if (!out.serving) {
       try {
-        await runTailscale(['serve', '--bg', String(port)]);
+        await ts.serve(port, out.host);
         out.serving = true;
       } catch (err) {
         out.error = /access denied|permission|operator/i.test(err.message) && process.platform === 'linux'
           ? 'On Linux, let Violet use Tailscale once: run  sudo tailscale set --operator=$USER  in a terminal, then try again.'
           : /not enabled|visit/i.test(err.message)
-          ? 'Tailscale Serve needs a one-time OK. Run this in PowerShell and open the link it prints: tailscale serve --bg ' + port
+          ? `Tailscale Serve needs a one-time OK. Run this in ${process.platform === 'win32' ? 'PowerShell' : 'Terminal'} and open the link it prints: tailscale serve --bg ${port}`
           : `Couldn't start Tailscale Serve: ${err.message}`;
       }
     }
