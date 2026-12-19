@@ -119,6 +119,10 @@ async function runHealthCheck(d) {
   await step(async () => {
     const w = d.wakeInfo();
     add('Power', 'Wake from phone', w.macs.length ? 'ok' : 'warn', w.macs.length ? `Ready to be woken (${w.macs.length} network card${w.macs.length === 1 ? '' : 's'}). Also needs Wake-on-LAN on in the BIOS.` : 'No wired/Wi-Fi network card found to wake.');
+    const ab = d.adblock ? d.adblock() : null;
+    if (ab && ab.on) add('Power', 'Ad block', ab.running ? (ab.paused ? 'warn' : 'ok') : 'fail',
+      ab.running ? (ab.paused ? 'Paused for now.' : `Blocking for your devices on ${ab.listening.join(', ')}. ${ab.today.blocked} of ${ab.today.queries} lookups blocked today.`)
+        : `Not running: ${ab.error || 'unknown problem'}`, ab.running ? null : { id: 'open-phone', label: 'Open ad block settings' });
     if (s.serverMode) add('Power', 'Server mode', 'ok', 'On: starts with the computer and stays awake. Make sure it signs in by itself.');
     const st = await d.stats.read();
     if (st.disk) add('Power', 'Free disk space', st.disk.freeGB < 10 ? 'fail' : st.disk.freeGB < 30 ? 'warn' : 'ok', `${Math.round(st.disk.freeGB)} GB free of ${Math.round(st.disk.totalGB)} GB.`);

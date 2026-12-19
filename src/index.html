@@ -593,6 +593,42 @@
         <div class="pair-code" id="phone-pair-code" hidden></div>
         <div class="phone-devices" id="phone-devices"></div>
 
+        <h3>Ad block for my devices</h3>
+        <label class="toggle"><input type="checkbox" id="set-adblock"><span>Block ads and trackers on my phone and other devices (Violet answers their DNS over Tailscale, like a Pi-hole)</span></label>
+        <p class="hint" id="ab-status">Off.</p>
+        <div class="ab-offdns" id="ab-offdns" hidden>
+          <p class="hint">Blocking is off, but Violet still answers DNS so devices set up to use this computer keep working. To stop completely, first remove this computer from <b>Global nameservers</b> in Tailscale DNS settings.</p>
+          <button class="btn ghost small" id="ab-stopdns">Stop Violet DNS completely</button>
+        </div>
+        <div id="ab-on" hidden>
+          <div class="ab-stats" id="ab-stats"></div>
+          <details class="setup-steps" id="ab-setup">
+            <summary>One-time setup in Tailscale (about 2 minutes)</summary>
+            <ol>
+              <li><button class="btn small" id="ab-open-dns">Open Tailscale DNS settings</button> (sign in with your Tailscale account).</li>
+              <li>Under <b>Global nameservers</b>, choose <b>Add nameserver → Custom</b>, enter <code id="ab-ip">…</code> <button class="btn ghost small" id="ab-copy">Copy</button> and save.</li>
+              <li>Turn on <b>Override DNS servers</b>.</li>
+              <li>Keep Tailscale on on your phone. Browse a bit, then check the numbers here: your phone's name shows up when it works.</li>
+            </ol>
+            <p class="hint"><b>Good to know:</b> while Tailscale is on, your devices look up websites through this computer. If it's off or asleep, websites won't load on them until you turn Tailscale off. Server PC mode below keeps it awake. Run Ad block on a second computer and add its address too as a backup.</p>
+          </details>
+          <div class="ab-actions">
+            <button class="btn small" id="ab-pause5">Pause 5 min</button>
+            <button class="btn small" id="ab-pause60">Pause 1 hour</button>
+            <button class="btn small" id="ab-resume" hidden>Resume</button>
+            <button class="btn ghost small" id="ab-update">Update blocklist</button>
+          </div>
+          <div class="ab-add">
+            <input type="text" id="ab-site" placeholder="website, e.g. example.com" autocomplete="off" spellcheck="false">
+            <button class="btn small" id="ab-allow">Allow</button>
+            <button class="btn ghost small" id="ab-block">Block</button>
+          </div>
+          <p class="hint">Something broke? Allow its website. Allowed and blocked sites include their subdomains.</p>
+          <div id="ab-lists"></div>
+          <h4 class="ab-h">Recently blocked</h4>
+          <div id="ab-recent"><p class="hint">Nothing yet.</p></div>
+        </div>
+
         <h3>Server PC mode</h3>
         <label class="toggle"><input type="checkbox" id="set-server-mode"><span>Use this computer as a server (no screen, mouse or keyboard needed)</span></label>
         <p class="hint">Violet starts with the computer, stays hidden, keeps the computer awake, turns on phone control, and installs updates by itself. You see and use everything from your phone.</p>
@@ -854,6 +890,7 @@
   <script src="design.js"></script>
   <script src="ui-mode.js"></script>
   <script src="local-share.js"></script>
+  <script src="adblock.js"></script>
   <script src="health.js"></script>
 </body>
 </html>

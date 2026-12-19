@@ -1689,3 +1689,20 @@ body.custom-ui-on .app .shell { visibility: hidden; }
 .hc-row b { font-size: 14px; } .hc-row p { margin: 2px 0 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
 .hc-dot { width: 9px; height: 9px; border-radius: 50%; background: #64748b; }
 .hc-row.ok .hc-dot { background: #4ade80; } .hc-row.warn .hc-dot { background: #fbbf24; } .hc-row.fail .hc-dot { background: #f87171; box-shadow: 0 0 8px #f87171; }
+
+/* Ad block (Settings → Phone) */
+.ab-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 10px; }
+.ab-stat { background: var(--surface-2, rgba(255,255,255,.04)); border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 2px; }
+.ab-stat b { font-size: 20px; }
+.ab-stat span { font-size: 12px; color: var(--muted); }
+.ab-devices, .ab-stats .bad { grid-column: 1 / -1; margin: 0; }
+.ab-actions, .ab-add { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.ab-add input { flex: 1; min-width: 160px; }
+.ab-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.ab-chip-label { font-size: 12px; color: var(--muted); margin-right: 4px; }
+.ab-chip { border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.ab-chip:hover { border-color: var(--accent); }
+.ab-h { margin: 14px 0 4px; font-size: 13px; color: var(--muted); }
+#ab-status.bad { color: var(--bad, #ff6b6b); }
+.ab-add input { background: var(--surface-2, rgba(255,255,255,.06)); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font: inherit; outline: none; }
+.ab-add input:focus { border-color: var(--accent); }

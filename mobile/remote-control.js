@@ -38,7 +38,7 @@
     $('cc-media').hidden = !state.can.media;
     $('cc-cancel-shutdown').hidden = !state.can.cancelShutdown;
     $('cc-server').hidden = !state.serverMode;
-    document.querySelectorAll('.cc-seg').forEach((seg) => {
+    document.querySelectorAll('.cc-seg[data-key]').forEach((seg) => {
       const key = seg.dataset.key;
       const order = ['off', 'view', 'control'];
       seg.querySelectorAll('button').forEach((b) => {
@@ -109,7 +109,7 @@
   $('btn-personalize').addEventListener('click', () => setTimeout(load, 50));
 
   // ---------- Settings ----------
-  document.querySelectorAll('.cc-seg').forEach((seg) => seg.addEventListener('click', async (e) => {
+  document.querySelectorAll('.cc-seg[data-key]').forEach((seg) => seg.addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-v]');
     if (!b || b.disabled) return;
     try {

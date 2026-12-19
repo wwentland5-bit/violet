@@ -242,6 +242,20 @@ class PhoneServer {
       return this.json(res, 200, await this.chatImport(Array.isArray(body.hosts) ? body.hosts.slice(0, 6) : []));
     }
 
+    // ----- Violet Ad Block (paired phones) -----
+    if (p === '/api/adblock') {
+      if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
+      if (!this.adblockStatus) return this.json(res, 404, { error: 'Update Violet on the computer to use Ad Block.' });
+      // Tailscale Serve tells us the phone's tailnet address, so it can see its own numbers
+      const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+      if (req.method === 'GET') return this.json(res, 200, this.adblockStatus(ip));
+      if (req.method === 'POST') {
+        const body = await this.readJson(req, 10000);
+        try { await this.adblockChange(body || {}); return this.json(res, 200, this.adblockStatus(ip)); }
+        catch (err) { return this.json(res, 400, { error: err.message }); }
+      }
+    }
+
     if (p === '/api/memory/import' && req.method === 'POST') {
       if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
       if (!this.memoryImport) return this.json(res, 404, { error: 'Update Violet on the computer to use this.' });

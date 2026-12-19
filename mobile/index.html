@@ -207,6 +207,17 @@
       </div>
       <button class="btn-soft" id="cc-cancel-shutdown" data-sys="cancelShutdown" hidden>Cancel restart / shut down</button>
 
+      <h3>Ad block</h3>
+      <div class="cc-seg" id="abm-seg"><button data-v="on">Blocking on</button><button data-v="off">Off</button></div>
+      <div class="abm-nums" id="abm-nums"></div>
+      <p class="sheet-hint" id="abm-text">Loading…</p>
+      <div class="cc-row" id="abm-pause">
+        <button class="cc-btn wide" id="abm-p5">Pause 5 min</button>
+        <button class="cc-btn wide" id="abm-p60">Pause 1 hour</button>
+        <button class="cc-btn wide" id="abm-resume" hidden>Resume</button>
+      </div>
+      <div id="abm-recent"></div>
+
       <h3>Violet on the computer</h3>
       <div class="pc-update"><span id="pcu-text">Checking…</span><button class="btn-soft" id="pcu-btn" hidden>Check for updates</button></div>
       <p class="sheet-status" id="cc-status" role="status"></p>
@@ -261,6 +272,7 @@
   <script src="screen.js"></script>
   <script src="personalize.js"></script>
   <script src="remote-control.js"></script>
+  <script src="adblock.js"></script>
   <script src="hud-reactor.js"></script>
   <script src="hud.js"></script>
   <script src="design.js"></script>

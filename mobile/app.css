@@ -372,3 +372,13 @@ body.not-connected:not(.native-offline) .nc-banner { display: flex; }
 .cc-local[hidden] { display: none; }
 .cc-local p { margin: 4px 0 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
 .cc-local button { min-height: 40px; border-radius: 12px; border: 1px solid var(--accent); background: transparent; color: var(--text); font: 600 14px inherit; font-family: inherit; }
+
+/* Ad block (Control center) */
+.abm-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+.abm-nums:empty { display: none; }
+.abm-nums div { background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; }
+.abm-nums b { font-size: 20px; }
+.abm-nums span { font-size: 12px; color: var(--muted); }
+.abm-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.abm-row span { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.abm-row .btn-soft { flex: 0 0 auto; width: auto; padding: 0 18px; min-height: 36px; }

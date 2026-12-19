@@ -166,6 +166,9 @@ const DEFAULT_SETTINGS = {
   phonePort: 7777,                // local only; Tailscale Serve carries it to your phone
   phoneAutoPair: true,            // phones on my own Tailscale account pair without a code
   chatShare: true,                // my other computers can copy the phone's Violet chat from here
+  adBlock: false,                 // Violet Ad Block: DNS for my devices over Tailscale
+  adAllow: [], adBlockList: [], adPausedUntil: 0,
+  adDns: false,                   // Violet's DNS keeps answering (devices may depend on it) even with blocking off
   phoneDesign: '',                // design id the phone app uses ('' = the phone's normal look)
   backupAuto: true,               // weekly backup of everything on GitHub to Documents/Violet Backups
   backupInstallers: false,        // also save the Windows / Mac / Linux installers (~450 MB)
@@ -1046,7 +1049,58 @@ function savePersonalPrompt({ likes, prompt, activate = true }) {
 }
 
 // ---------- Tailscale: find this PC's address, make sure the phone app is served ----------
-const ts = require('./tailscale');   // Windows / Mac / Linux, incl. the Mac app's no-terminal problem
+const ts = require('./tailscale');
+const { AdBlock } = require('./adblock');
+let adblock = null;
+// Tailscale names for the ad-block stats ("iPhone", "gaming-pc"), cached 5 min
+let tsPeers = { at: 0, map: {} };
+async function refreshPeerNames() {
+  if (Date.now() - tsPeers.at < 300000) return;
+  tsPeers.at = Date.now();
+  try {
+    const st = await ts.status(), map = {};
+    for (const p of [st.Self, ...Object.values(st.Peer || {})]) {
+      if (!p) continue;
+      const name = String(p.HostName || p.DNSName || '').split('.')[0] || 'device';
+      for (const ip of p.TailscaleIPs || []) map[ip] = name;
+    }
+    tsPeers.map = map;
+  } catch { /* keep old names */ }
+}
+function adblockSetup() {
+  adblock = new AdBlock({
+    getSettings: () => settings,
+    saveSettings: (patch) => { Object.assign(settings, patch); saveSettings(); send('settings:changed', settings); },
+    listFile: path.join(USER_DIR, 'adblock-list.json'),
+    tailscaleIPs: async () => { const st = await ts.status(); return (st.Self && st.Self.TailscaleIPs) || st.TailscaleIPs || []; },
+    peerName: (ip) => { refreshPeerNames(); return tsPeers.map[String(ip).replace(/^::ffff:/, '')] || String(ip).replace(/^::ffff:/, ''); }
+  });
+  if (settings.adBlock || settings.adDns) startAdblock(true);
+}
+let adRetry = null;
+async function startAdblock(quiet) {
+  clearTimeout(adRetry);
+  const st = await adblock.start();
+  // Tailscale not up yet at login: keep trying every minute
+  if (!st.running && (settings.adBlock || settings.adDns) && /Tailscale isn't connected/.test(st.error)) adRetry = setTimeout(() => startAdblock(true), 60000);
+  if (!quiet) send('adblock:changed', st);
+  return st;
+}
+async function setAdblock(on) {
+  if (on === 'stop') {   // stop answering DNS completely (only after removing it from Tailscale DNS)
+    settings.adBlock = false; settings.adDns = false; saveSettings();
+    clearTimeout(adRetry); adblock.stop(); return { ...adblock.status(), note: '' };
+  }
+  settings.adBlock = !!on; saveSettings();
+  if (!on) return { ...adblock.status(), note: '' };   // keeps answering, so devices that use it still work
+  settings.adDns = true; saveSettings();
+  const st = adblock.listening.length ? adblock.status() : await startAdblock(true);
+  // This computer keeps normal DNS for itself, so its internet still works when Violet is closed
+  let note = '';
+  try { await ts.run(['set', '--accept-dns=false']); note = 'This computer keeps its own normal DNS (so its internet works even when Violet is closed).'; }
+  catch { note = ''; }
+  return { ...st, note };
+}   // Windows / Mac / Linux, incl. the Mac app's no-terminal problem
 async function runTailscale(args) {
   if (args[0] === 'status' && args.includes('--json')) return JSON.stringify(await ts.status());
   return ts.run(args);
@@ -1751,6 +1805,10 @@ function setupIpc() {
   // ---- Health check ----
   const health = require('./health');
   let lastHealth = null;
+  ipcMain.handle('adblock:status', () => (adblock ? adblock.status() : null));
+  ipcMain.handle('adblock:set', (_e, on) => setAdblock(on));
+  ipcMain.handle('adblock:change', async (_e, p) => { try { return { ok: true, ...(await adblock.change(p || {})) }; } catch (err) { return { ok: false, error: err.message }; } });
+
   ipcMain.handle('health:run', async () => {
     lastHealth = await health.runHealthCheck({
       getSettings: () => settings, version: () => app.getVersion(),
@@ -1760,7 +1818,7 @@ function setupIpc() {
       runTailscale, phonePort: () => (phone && phone.port) || 0,
       voiceStatus: () => voice.status(), input, stats: statsMod,
       fleetList: async () => { try { return await fleet.list(); } catch { return []; } },
-      wakeInfo, systemPreferences
+      wakeInfo, systemPreferences, adblock: () => (adblock ? adblock.status() : null)
     });
     return lastHealth;
   });
@@ -1961,7 +2019,13 @@ if (!app.requestSingleInstanceLock()) {
       listThemes, input, clipboard, shell,
       version: () => app.getVersion()
     });
+    adblockSetup();
     phone = new PhoneServer({
+      adblockStatus: (ip) => ({ ...adblock.status(), you: ip ? adblock.peerName(ip) : '' }),
+      adblockChange: async (p) => {
+        if (p.on !== undefined) await setAdblock(!!p.on);   // phones can only switch blocking, never stop DNS
+        return adblock.change(p);
+      },
       screenShare,
       control,
       personal: { get: personalPromptInfo, make: makePersonalPrompt, save: savePersonalPrompt },
@@ -2140,6 +2204,7 @@ if (!app.requestSingleInstanceLock()) {
     if (agent) agent.stop();
     if (browserAgent) browserAgent.stop();
     if (bridge) bridge.stop();
+    if (adblock) adblock.stop();
     input.stop();
   });
 
