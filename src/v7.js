@@ -19,6 +19,7 @@
     $('set-phone-screen').value = settings.phoneScreen || 'off';
     $('set-server-mode').checked = !!settings.serverMode;
     if ($('set-phone-autopair')) $('set-phone-autopair').checked = settings.phoneAutoPair !== false;
+    if ($('set-chat-share')) $('set-chat-share').checked = settings.chatShare !== false;
     if ($('set-fleet-allow')) $('set-fleet-allow').checked = settings.fleetAllow !== false;
     if ($('set-backupauto')) $('set-backupauto').checked = settings.backupAuto !== false;
     if ($('set-backupinstallers')) $('set-backupinstallers').checked = !!settings.backupInstallers;
@@ -121,6 +122,10 @@
       setTimeout(refreshPhoneStatus, 400);
     });
     $('btn-phone-newchat').addEventListener('click', async () => { await window.violet.phone.newChat(); toast('Your phone starts a fresh conversation next time.'); });
+    $('set-chat-share').addEventListener('change', async (e) => {
+      await saveSettings({ chatShare: e.target.checked });
+      toast(e.target.checked ? 'Your phone\'s Violet chat now follows you between your computers.' : 'This computer keeps its phone chat to itself.');
+    });
     $('set-phone-autopair').addEventListener('change', async (e) => {
       await saveSettings({ phoneAutoPair: e.target.checked });
       toast(e.target.checked ? 'Phones on your Tailscale account connect without a code.' : 'Phones need the 6-digit code again.');

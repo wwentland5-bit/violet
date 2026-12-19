@@ -385,6 +385,11 @@ public class MainActivity extends Activity {
                         if (!AppLock.risky(prefs)) answer.done(true);
                         else AppLock.confirmRisky(MainActivity.this, prefs, auth.optString("reason", "Confirm it's you"), answer);
                     }
+                    if (m.has("askComputers")) {   // chat follows your phone: which other computers do I use?
+                        JSONArray cs = computers(), urls = new JSONArray();
+                        for (int i = 0; i < cs.length(); i++) { JSONObject c = cs.optJSONObject(i); if (c != null) urls.put(c.optString("url")); }
+                        web.evaluateJavascript("window.__violetComputers && window.__violetComputers(" + urls + ")", null);
+                    }
                     JSONObject info = m.optJSONObject("pcInfo");
                     if (info != null) nameCurrent(info.optString("name"), info.optString("os"));
                 } catch (Exception ignored) { }

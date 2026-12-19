@@ -165,6 +165,7 @@ const DEFAULT_SETTINGS = {
   phoneEnabled: false,
   phonePort: 7777,                // local only; Tailscale Serve carries it to your phone
   phoneAutoPair: true,            // phones on my own Tailscale account pair without a code
+  chatShare: true,                // my other computers can copy the phone's Violet chat from here
   phoneDesign: '',                // design id the phone app uses ('' = the phone's normal look)
   backupAuto: true,               // weekly backup of everything on GitHub to Documents/Violet Backups
   backupInstallers: false,        // also save the Windows / Mac / Linux installers (~450 MB)
@@ -966,20 +967,34 @@ async function thinkOnce(prompt, model) {
   return res.text || '';
 }
 
+// ---------- Chat follows your phone between computers ----------
+const chatFollow = require('./chat-follow');
+function phoneChatExport() { return chatFollow.exportChat(phoneChat, require('os').hostname()); }
+async function phoneChatImport(hosts) {
+  let self = '';
+  try { const st = JSON.parse(await runTailscale(['status', '--json'])); self = String((st.Self && st.Self.DNSName) || '').replace(/\.$/, ''); } catch { /* no tailscale */ }
+  const r = await chatFollow.importChats(phoneChat, hosts, { self, call: (h, p) => fleet_call(h, p, null, 8000) });
+  if (r.added) { try { fs.writeFileSync(PHONE_CHAT_FILE(), JSON.stringify(phoneChat)); } catch { /* best effort */ } }
+  return r;
+}
+
 /** A message from the phone app: same Violet (memory, reminders, dashboard, calls), its own chat. */
 async function runPhoneChat(text, onText) {
   if (!phoneBridge) { phoneBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-phone.json') }); phoneBridge.guardFile = bridge.guardFile; }
   if (phoneBridge.busy) return { error: 'Violet is still answering your last message.' };
   phoneBridge.sessionId = phoneChat.sessionId || null;
+  // Chat copied from another computer: this AI hasn't seen it, so hand it the recent part once
+  const earlier = chatFollow.earlierContext(phoneChat);
   const instructions = buildInstructions(false) +
     '\n\nThe user is talking to you from the Violet app on their iPhone, often by voice. Keep answers short and easy to listen to ' +
     '(2-5 sentences unless they ask for more). Dashboard widgets you add appear on their PC.';
   const tools = settings.allowWebSearch ? ['WebSearch', 'WebFetch'] : [];
   const res = await phoneBridge.run({
-    input: `<violet_instructions>\n${instructions}\n</violet_instructions>\n\n${text}`,
+    input: `<violet_instructions>\n${instructions}${earlier}\n</violet_instructions>\n\n${text}`,
     model: settings.normalModel, allowedTools: tools, addDirs: [],
     onText: (t) => onText(t), onStatus: () => {}
   });
+  if (earlier && !res.error) delete phoneChat.contextPending;
   const full = res.text || '';
   memory.applyTags(full, settings.memoryAuto);
   const newReminders = reminders.applyTags(full);
@@ -1139,7 +1154,7 @@ function checkLocalOffers() {
 
 // ---------- Your computers working together ----------
 const statsMod = require('./stats');
-const { Fleet, wakeInfo } = require('./fleet');
+const { Fleet, wakeInfo, call: fleet_call } = require('./fleet');
 const fleet = new Fleet({ getSettings: () => settings, saveSettings: () => saveSettings(), findPeers });
 let fleetCache = [];
 function refreshFleet() { fleet.list().then((l) => { fleetCache = l; }, () => {}); }
@@ -1499,7 +1514,7 @@ function setupIpc() {
   ipcMain.handle('prompt:make', async (_e, likes) => { try { return { ok: true, prompt: await makePersonalPrompt(likes) }; } catch (err) { return { ok: false, error: err.message }; } });
   ipcMain.handle('prompt:save-personal', (_e, body) => { try { return { ok: true, ...savePersonalPrompt(body || {}) }; } catch (err) { return { ok: false, error: err.message }; } });
   ipcMain.handle('phone:remove-device', (_e, id) => phone.removeDevice(String(id || '')));
-  ipcMain.handle('phone:new-chat', () => { phoneChat = { sessionId: null, messages: [] }; try { fs.writeFileSync(PHONE_CHAT_FILE(), JSON.stringify(phoneChat)); } catch { /* ok */ } return { ok: true }; });
+  ipcMain.handle('phone:new-chat', () => { phoneChat = { sessionId: null, messages: [], clearedAt: Date.now() }; try { fs.writeFileSync(PHONE_CHAT_FILE(), JSON.stringify(phoneChat)); } catch { /* ok */ } return { ok: true }; });
   // Calls
   ipcMain.handle('calls:list', () => ({ calls: calls.cards(), configured: calls.configured(), running: !!calls.port }));
   ipcMain.handle('calls:test', async () => { try { return { ok: true, ...(await calls.test()) }; } catch (err) { return { ok: false, error: err.message }; } });
@@ -1965,6 +1980,8 @@ if (!app.requestSingleInstanceLock()) {
       version: () => app.getVersion(),
       tailnetOwner, findPeers, fleet, stats: statsMod, wakeInfo,
       // Offline Violet (iPhone): notes and reminders made without a computer → memory here
+      chatExport: phoneChatExport,
+      chatImport: phoneChatImport,
       memoryImport: (items) => {
         const have = new Set(memory.list().map(m => String(m.text).toLowerCase()));
         let added = 0;

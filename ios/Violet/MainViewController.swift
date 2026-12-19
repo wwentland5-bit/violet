@@ -518,6 +518,13 @@ final class MainViewController: UIViewController {
             if !Security.risky { answer(true) }
             else { Security.confirm(String((a["reason"] as? String ?? "Confirm it's you").prefix(120)), reuse: true) { ok in answer(ok) } }
         }
+        // Chat follows your phone: tell this computer which other computers this phone uses
+        if msg["askComputers"] != nil {
+            let urls = Store.computers.map { $0.url }
+            if let data = try? JSONSerialization.data(withJSONObject: urls), let json = String(data: data, encoding: .utf8) {
+                webView.evaluateJavaScript("window.__violetComputers && window.__violetComputers(\(json))", completionHandler: nil)
+            }
+        }
         // The PC said who it is: name it in the computer list
         if let info = msg["pcInfo"] as? [String: Any] {
             Store.updateCurrent(name: info["name"] as? String ?? "", os: info["os"] as? String ?? "", version: info["version"] as? String ?? "")

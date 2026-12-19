@@ -226,6 +226,22 @@ class PhoneServer {
     }
 
     // ----- Notes and reminders made in Offline Violet (iPhone) → this computer's memory -----
+    // ----- Chat follows your phone: another of MY computers copies this one's phone chat -----
+    if (p === '/api/chat/export' && req.method === 'GET') {
+      if (!(await this.sameAccount(req))) return this.json(res, 401, { error: 'Only your own computers can use this.' });
+      if (this.settings.chatShare === false) return this.json(res, 403, { error: 'Chat sharing is off on this computer.' });
+      if (!this.chatExport) return this.json(res, 404, { error: 'Update Violet on this computer.' });
+      return this.json(res, 200, this.chatExport());
+    }
+    // The phone says which other computers it uses → copy their Violet chat here
+    if (p === '/api/chat/import' && req.method === 'POST') {
+      if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
+      if (!this.chatImport) return this.json(res, 404, { error: 'Update Violet on the computer to use this.' });
+      if (this.settings.chatShare === false) return this.json(res, 200, { ok: true, added: 0, off: true });
+      const body = await this.readJson(req, 20000);
+      return this.json(res, 200, await this.chatImport(Array.isArray(body.hosts) ? body.hosts.slice(0, 6) : []));
+    }
+
     if (p === '/api/memory/import' && req.method === 'POST') {
       if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
       if (!this.memoryImport) return this.json(res, 404, { error: 'Update Violet on the computer to use this.' });

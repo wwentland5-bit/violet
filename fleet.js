@@ -170,4 +170,4 @@ class Fleet {
   }
 }
 
-module.exports = { Fleet, wake, wakeInfo, lanCards, SYSTEM };
+module.exports = { Fleet, wake, wakeInfo, lanCards, SYSTEM, call };

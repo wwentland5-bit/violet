@@ -574,6 +574,7 @@
       if (seq !== startSeq) return;
       renderHello(data, false);
       setConn(true, 'Connected to your PC');
+      pullOtherChats();
       (data.calls || []).filter(c => LIVE.includes(c.status) || c.status === 'pending').forEach(renderCall);
       try {
         localStorage.setItem(HELLO_KEY, JSON.stringify({ history: (data.history || []).slice(-20), pcTheme: data.pcTheme || '',
@@ -588,6 +589,39 @@
     }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && lastConn === false && token) start(); });
+
+  // ---------- Chat follows your phone between computers ----------
+  // The app knows every computer this phone uses. This computer copies their Violet chat over
+  // (your own Tailscale account only) so the conversation carries on wherever you are.
+  let chatPulled = false;
+  function pullOtherChats() {
+    if (chatPulled || !nativeBridge) return;
+    chatPulled = true;
+    native({ askComputers: true });   // app answers with window.__violetComputers([...urls])
+  }
+  window.__violetComputers = async (urls) => {
+    const hosts = [...new Set((urls || []).map(u => { try { return new URL(u).host; } catch { return ''; } }))]
+      .filter(h => h && h !== location.host);
+    if (!hosts.length) return;
+    try {
+      const r = await (await api('/api/chat/import', { method: 'POST', json: { hosts }, timeout: 20000 })).json();
+      if (!r || !r.added) return;
+      if (!busy) {
+        messages.innerHTML = '';
+        for (const m of (r.history || []).slice(-20)) addMsg(m.role === 'user' ? 'user' : 'assistant', m.text);
+        emptyState();
+      }
+      try {
+        const c = JSON.parse(localStorage.getItem(HELLO_KEY) || '{}');
+        c.history = (r.history || []).slice(-20);
+        localStorage.setItem(HELLO_KEY, JSON.stringify(c));
+      } catch { /* fine */ }
+      const names = (r.from || []).map(f => f.name).join(' and ');
+      const was = $('conn-text').textContent;
+      $('conn-text').textContent = `Brought over ${r.added} message${r.added === 1 ? '' : 's'} from ${names || 'your other computer'}`;
+      setTimeout(() => { if (lastConn) $('conn-text').textContent = was; }, 5000);
+    } catch { /* other computer asleep or sharing off: try again next time */ }
+  };
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
