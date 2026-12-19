@@ -205,6 +205,7 @@
     emitReply({ type: 'user', text });
     const bubble = addMsg('assistant', 'Thinking…', 'thinking');
     if (talkMode) setTalkUi('Thinking…');
+    const prog = window.VioletProgress ? window.VioletProgress.begin(bubble, text) : null;   // progress bar under the bubble
     let got = '';
     try {
       const res = await api('/api/chat', { method: 'POST', json: { text } });
@@ -224,13 +225,16 @@
           const ev = JSON.parse(line);
           if (ev.t === 'delta') {
             got += ev.x;
-            bubble.classList.remove('thinking');
-            // Hide action tags while streaming
+            // Hide action tags while streaming (and stay on "Thinking…" until real words arrive)
             const shown = got.replace(/<(violet_\w+|remember|forget)\b[\s\S]*?(<\/\1>|$)/g, '').trim();
-            bubble.innerHTML = format(shown || '…');
-            emitReply({ type: 'delta', text: shown });
-            messages.scrollTop = messages.scrollHeight;
-          } else if (ev.t === 'done') final = ev;
+            if (shown) {
+              bubble.classList.remove('thinking');
+              bubble.innerHTML = format(shown);
+              emitReply({ type: 'delta', text: shown });
+              messages.scrollTop = messages.scrollHeight;
+            }
+          } else if (ev.t === 'progress') { if (prog) prog.update(ev.p); if (talkMode && ev.p && ev.p.label) setTalkUi(ev.p.label); }
+          else if (ev.t === 'done') final = ev;
         }
       }
       if (final && final.error && !final.text) throw new Error(final.error);
@@ -242,9 +246,11 @@
       if (speak && answer) speakText(answer);
       else if (talkMode) setTimeout(talkNext, 300);
       setConn(true, 'Connected to your PC');
+      if (prog) prog.end(true);
       emitReply({ type: 'done', text: answer || '' });
       return answer || '';
     } catch (err) {
+      if (prog) prog.end(false);
       bubble.remove();
       addMsg('assistant', err.message === 'Failed to fetch' || err.message === 'Load failed' ? 'Can\'t reach your PC. Is it on, with Violet and Tailscale running?' : err.message, 'error');
       setConn(false, 'Not connected');

@@ -404,6 +404,17 @@
         </label>
         <p class="hint">Click the box, then press a combo like Ctrl+Alt+V.</p>
 
+        <h3>Task progress</h3>
+        <label class="field">
+          <span>While Violet works</span>
+          <select id="set-progress">
+            <option value="words">Bar and words (step 2 of 4 · 0:12)</option>
+            <option value="bar">Bar only</option>
+            <option value="off">Off (just "Thinking…")</option>
+          </select>
+        </label>
+        <p class="hint">Also shows on the taskbar (Windows) or Dock (Mac), and on your phone and its widgets.</p>
+
         <h3 id="updates-section">Updates</h3>
         <div class="upd-card">
           <div class="upd-top"><span class="upd-dot" id="upd-dot"></span><b id="upd-version">Violet</b><span class="upd-msg" id="upd-msg"></span></div>
@@ -700,7 +711,7 @@
         <!-- Composer -->
     <footer class="composer" id="composer">
       <div class="composer-inner">
-      <div class="status" id="status" hidden><span class="dots"><i></i><i></i><i></i></span><span id="status-text">Thinking…</span></div>
+      <div class="status" id="status" hidden><span class="dots"><i></i><i></i><i></i></span><span id="status-text">Thinking…</span><span class="status-meta" id="status-meta"></span><div class="status-bar" id="status-bar" hidden><i id="status-fill"></i></div></div>
       <div class="input-wrap">
         <div class="project-chip" id="project-chip" hidden>
           <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
@@ -891,6 +902,7 @@
   <script src="ui-mode.js"></script>
   <script src="local-share.js"></script>
   <script src="adblock.js"></script>
+  <script src="progress.js"></script>
   <script src="health.js"></script>
 </body>
 </html>

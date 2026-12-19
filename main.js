@@ -168,6 +168,7 @@ const DEFAULT_SETTINGS = {
   chatShare: true,                // my other computers can copy the phone's Violet chat from here
   adBlock: false,                 // Violet Ad Block: DNS for my devices over Tailscale
   adAllow: [], adBlockList: [], adPausedUntil: 0,
+  progressMode: 'words',         // task progress: 'words' | 'bar' | 'off'
   adDns: false,                   // Violet's DNS keeps answering (devices may depend on it) even with blocking off
   phoneDesign: '',                // design id the phone app uses ('' = the phone's normal look)
   backupAuto: true,               // weekly backup of everything on GitHub to Documents/Violet Backups
@@ -304,6 +305,7 @@ function buildInstructions(deep) {
   text += '\n\n' + callMeBlock();
   const comps = computersBlock();
   if (comps) text += '\n\n' + comps;
+  text += '\n\n' + PROGRESS_PROMPT;
   if (deep) text += DEEP_INSTRUCTIONS;
   return text;
 }
@@ -498,6 +500,17 @@ function watchThemes() {
 function send(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
+
+// Task progress → the chat window and the Windows taskbar / Mac Dock bar
+progress.on('change', (p) => {
+  send('progress:changed', p);
+  if (win && !win.isDestroyed()) {
+    try {
+      if (p.active) win.setProgressBar(Math.max(0.02, p.percent / 100));
+      else { win.setProgressBar(-1); if (p.last && !win.isFocused()) win.flashFrame(true); }
+    } catch { /* not supported here */ }
+  }
+});
 
 function getSize() {
   return settings.panelSize || WINDOW_SIZES[settings.size] || WINDOW_SIZES.normal;
@@ -942,7 +955,7 @@ try { phoneChat = JSON.parse(fs.readFileSync(path.join(USER_DIR, 'phone-chat.jso
 /** Remove Violet's action tags so the phone shows/speaks clean text. */
 function stripTags(t) {
   return String(t || '')
-    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer|violet_progress)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer)\b[^>]*\/>/gi, '')
     .replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -992,11 +1005,13 @@ async function runPhoneChat(text, onText) {
     '\n\nThe user is talking to you from the Violet app on their iPhone, often by voice. Keep answers short and easy to listen to ' +
     '(2-5 sentences unless they ask for more). Dashboard widgets you add appear on their PC.';
   const tools = settings.allowWebSearch ? ['WebSearch', 'WebFetch'] : [];
+  progress.start(text, 'phone');
   const res = await phoneBridge.run({
     input: `<violet_instructions>\n${instructions}${earlier}\n</violet_instructions>\n\n${text}`,
     model: settings.normalModel, allowedTools: tools, addDirs: [],
-    onText: (t) => onText(t), onStatus: () => {}
+    onText: (t) => { progress.text(t); onText(t); }, onStatus: (s) => progress.step(s)
   });
+  progress.finish(!res.error || !!res.text, res.error && !res.text ? res.error : '');
   if (earlier && !res.error) delete phoneChat.contextPending;
   const full = res.text || '';
   memory.applyTags(full, settings.memoryAuto);
@@ -1050,6 +1065,8 @@ function savePersonalPrompt({ likes, prompt, activate = true }) {
 
 // ---------- Tailscale: find this PC's address, make sure the phone app is served ----------
 const ts = require('./tailscale');
+const { Progress, PROGRESS_PROMPT } = require('./progress');
+const progress = new Progress();   // how far along the current task is (computer + phone)
 const { AdBlock } = require('./adblock');
 let adblock = null;
 // Tailscale names for the ad-block stats ("iPhone", "gaming-pc"), cached 5 min
@@ -1427,14 +1444,16 @@ function setupIpc() {
 
     const instructions = buildInstructions(deep) + (dash ? '\n\n' + dashboard.promptBlock() : '');
     const input = `<violet_instructions>\n${instructions}\n</violet_instructions>\n\n${text.trim()}${extra}`;
+    progress.start(text, 'computer');
     bridge.run({
       input,
       model: deep ? settings.deepModel : settings.normalModel,
       allowedTools: [...new Set(tools)],
       addDirs,
-      onText: (t) => emit({ type: 'delta', text: t }),
-      onStatus: (s) => emit({ type: 'status', text: deep && s === 'Thinking…' ? 'Thinking deeply…' : s })
+      onText: (t) => { progress.text(t); emit({ type: 'delta', text: t }); },
+      onStatus: (s) => { progress.step(s); emit({ type: 'status', text: deep && s === 'Thinking…' ? 'Thinking deeply…' : s }); }
     }).then((res) => {
+      progress.finish(!res.error || !!res.text, res.error && !res.text ? res.error : '');
       if (res.error) emit({ type: 'error', text: res.error });
       // Memories Violet decided to save / forget
       const mem = memory.applyTags(res.text, settings.memoryAuto);
@@ -1805,6 +1824,7 @@ function setupIpc() {
   // ---- Health check ----
   const health = require('./health');
   let lastHealth = null;
+  ipcMain.handle('progress:get', () => progress.snapshot());
   ipcMain.handle('adblock:status', () => (adblock ? adblock.status() : null));
   ipcMain.handle('adblock:set', (_e, on) => setAdblock(on));
   ipcMain.handle('adblock:change', async (_e, p) => { try { return { ok: true, ...(await adblock.change(p || {})) }; } catch (err) { return { ok: false, error: err.message }; } });
@@ -2021,6 +2041,8 @@ if (!app.requestSingleInstanceLock()) {
     });
     adblockSetup();
     phone = new PhoneServer({
+      progress,
+      stopChat: () => { if (phoneBridge && phoneBridge.busy) { phoneBridge.stop(); return true; } return false; },
       adblockStatus: (ip) => ({ ...adblock.status(), you: ip ? adblock.peerName(ip) : '' }),
       adblockChange: async (p) => {
         if (p.on !== undefined) await setAdblock(!!p.on);   // phones can only switch blocking, never stop DNS

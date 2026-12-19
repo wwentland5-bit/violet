@@ -242,6 +242,17 @@ class PhoneServer {
       return this.json(res, 200, await this.chatImport(Array.isArray(body.hosts) ? body.hosts.slice(0, 6) : []));
     }
 
+    // ----- Task progress: the app, and the phone's widgets (which have no pairing token,
+    // so they're let in by Tailscale identity: only my own devices) -----
+    if (p === '/api/progress' && req.method === 'GET') {
+      if (!this.device(req) && !(await this.sameAccount(req))) return this.json(res, 401, { error: 'Not paired.' });
+      return this.json(res, 200, this.progress ? this.progress.snapshot() : { active: false, last: null });
+    }
+    if (p === '/api/chat/stop' && req.method === 'POST') {
+      if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
+      return this.json(res, 200, { ok: true, stopped: this.stopChat ? this.stopChat() : false });
+    }
+
     // ----- Violet Ad Block (paired phones) -----
     if (p === '/api/adblock') {
       if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
@@ -357,7 +368,10 @@ class PhoneServer {
       // Stream newline-delimited JSON: {"t":"delta","x":"…"} … {"t":"done", …}
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
       const write = (o) => { try { res.write(JSON.stringify(o) + '\n'); } catch { /* phone left */ } };
-      const result = await this.chat(text, (t) => write({ t: 'delta', x: t }));
+      // How far along it is (bar, steps, percent) while the answer comes in
+      const off = this.progress ? this.progress.subscribe((pr) => { if (pr.active && pr.source === 'phone') write({ t: 'progress', p: pr }); }) : () => {};
+      let result;
+      try { result = await this.chat(text, (t) => write({ t: 'delta', x: t })); } finally { off(); }
       write({ t: 'done', text: result.text || '', error: result.error || null, cards: result.cards || [] });
       return res.end();
     }

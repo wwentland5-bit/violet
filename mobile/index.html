@@ -244,6 +244,12 @@
       <button type="button" id="pd-paste-go" hidden>Preview</button>
       <p class="pz-status" id="pd-status" aria-live="polite"></p>
 
+      <h3>Task progress</h3>
+      <div class="cc-seg" id="prog-mode" role="radiogroup" aria-label="Task progress">
+        <button data-v="words">Bar + words</button><button data-v="bar">Bar only</button><button data-v="off">Off</button>
+      </div>
+      <p class="sheet-hint">What you see while Violet works on something. The iPhone widgets follow this too.</p>
+
       <h3>Theme</h3>
       <div class="theme-row" id="pz-themes" role="radiogroup" aria-label="Theme">
         <button data-theme="match" role="radio">Match my PC</button>
@@ -273,6 +279,7 @@
   <script src="personalize.js"></script>
   <script src="remote-control.js"></script>
   <script src="adblock.js"></script>
+  <script src="progress.js"></script>
   <script src="hud-reactor.js"></script>
   <script src="hud.js"></script>
   <script src="design.js"></script>

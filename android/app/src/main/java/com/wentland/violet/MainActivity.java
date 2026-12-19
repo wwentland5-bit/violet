@@ -96,6 +96,8 @@ public class MainActivity extends Activity {
         } catch (Exception e) { return null; }
     }
 
+    private boolean widgetActive = false;
+    private long widgetAt = 0;
     private JSONArray computers() {
         try { return new JSONArray(prefs.getString("computers", "[]")); } catch (Exception e) { return new JSONArray(); }
     }
@@ -368,6 +370,18 @@ public class MainActivity extends Activity {
                 try {
                     JSONObject m = new JSONObject(json);
                     if (m.has("haptic")) buzz(m.optString("haptic"));
+                    // Task progress → home screen widget (redraw when it starts/finishes, or every 5 s)
+                    JSONObject task = m.optJSONObject("task");
+                    if (task != null) {
+                        boolean active = task.optBoolean("active");
+                        task.put("updated", System.currentTimeMillis());
+                        prefs.edit().putString("widget.task", task.toString()).apply();
+                        if (active != widgetActive || System.currentTimeMillis() - widgetAt > 5000) {
+                            widgetActive = active; widgetAt = System.currentTimeMillis();
+                            VioletWidget.refresh(MainActivity.this);
+                        }
+                    }
+                    if (m.has("progressMode")) { prefs.edit().putString("progressMode", m.optString("progressMode")).apply(); VioletWidget.refresh(MainActivity.this); }
                     if (m.has("keepAwake")) {
                         if (m.optBoolean("keepAwake")) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

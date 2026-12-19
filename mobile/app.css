@@ -382,3 +382,18 @@ body.not-connected:not(.native-offline) .nc-banner { display: flex; }
 .abm-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .abm-row span { flex: 1; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .abm-row .btn-soft { flex: 0 0 auto; width: auto; padding: 0 18px; min-height: 36px; }
+
+/* Task progress under Violet's reply */
+.task-prog { margin: -2px 0 10px; max-width: 86%; }
+.task-prog .tp-bar { height: 5px; border-radius: 99px; background: var(--border); overflow: hidden; }
+.task-prog .tp-bar i { display: block; height: 100%; width: 2%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent2, var(--accent))); transition: width .6s ease; }
+.task-prog .tp-line { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--muted); }
+.task-prog .tp-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-prog .tp-meta { font-variant-numeric: tabular-nums; }
+.task-prog .tp-stop { border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 99px; padding: 4px 12px; font-size: 13px; }
+.task-prog.bar-only .tp-label, .task-prog.bar-only .tp-meta { display: none; }
+.task-prog.bar-only .tp-line { justify-content: flex-end; margin-top: 4px; }
+.task-prog.done .tp-bar i { background: #4cd964; }
+.task-prog.failed .tp-bar i { background: #ff6b6b; }
+.task-prog.done .tp-stop, .task-prog.failed .tp-stop { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .task-prog .tp-bar i { transition: none; } }

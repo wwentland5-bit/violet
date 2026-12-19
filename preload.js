@@ -30,6 +30,10 @@ contextBridge.exposeInMainWorld('violet', {
     guide: (description, opts) => ipcRenderer.invoke('design:guide', description, opts),
     parse: (text) => ipcRenderer.invoke('design:parse', text)
   },
+  progress: {
+    get: () => ipcRenderer.invoke('progress:get'),
+    onChange: (cb) => ipcRenderer.on('progress:changed', (_e, p) => cb(p))
+  },
   adblock: {
     status: () => ipcRenderer.invoke('adblock:status'),
     set: (on) => ipcRenderer.invoke('adblock:set', on),

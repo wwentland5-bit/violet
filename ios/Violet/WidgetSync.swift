@@ -17,4 +17,25 @@ enum WidgetSync {
         d.set(true, forKey: "widget.ready")
         WidgetCenter.shared.reloadAllTimelines()
     }
+
+    private static var lastReload = Date.distantPast
+    private static var lastActive = false
+    /// Violet's task progress from the phone screens → widgets (reloads at most every 5 s, or when it starts/finishes)
+    static func task(_ t: [String: Any]) {
+        guard let d = UserDefaults(suiteName: group) else { return }
+        var j = t
+        j["updated"] = Date().timeIntervalSince1970
+        d.set(try? JSONSerialization.data(withJSONObject: j), forKey: "widget.task")
+        let active = t["active"] as? Bool ?? false
+        if active != lastActive || Date().timeIntervalSince(lastReload) > 5 {
+            lastActive = active; lastReload = Date()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+    /// Personalize → Task progress: "Bar only" = widgets without words
+    static func progressMode(_ mode: String) {
+        guard let d = UserDefaults(suiteName: group) else { return }
+        d.set(mode != "bar", forKey: "widget.words")
+        WidgetCenter.shared.reloadAllTimelines()
+    }
 }

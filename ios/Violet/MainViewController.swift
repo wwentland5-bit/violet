@@ -518,6 +518,15 @@ final class MainViewController: UIViewController {
             if !Security.risky { answer(true) }
             else { Security.confirm(String((a["reason"] as? String ?? "Confirm it's you").prefix(120)), reuse: true) { ok in answer(ok) } }
         }
+        // Task progress for the widgets
+        if let t = msg["task"] as? [String: Any] {
+            var clean: [String: Any] = [:]
+            for k in ["active", "ok", "words"] { if let v = t[k] as? Bool { clean[k] = v } }
+            for k in ["percent", "step", "of"] { if let v = t[k] as? Int { clean[k] = max(0, min(100, v)) } else if let v = t[k] as? Double { clean[k] = max(0, min(100, Int(v))) } }
+            for k in ["title", "label"] { if let v = t[k] as? String { clean[k] = String(v.prefix(80)) } }
+            WidgetSync.task(clean)
+        }
+        if let m = msg["progressMode"] as? String { WidgetSync.progressMode(m) }
         // Chat follows your phone: tell this computer which other computers this phone uses
         if msg["askComputers"] != nil {
             let urls = Store.computers.map { $0.url }
