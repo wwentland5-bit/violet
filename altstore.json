@@ -14,6 +14,14 @@
       "tintColor": "#B388FF",
       "versions": [
         {
+          "version": "1.11.0",
+          "date": "2026-12-20T00:02:30Z",
+          "localizedDescription": "Widgets show what Violet is working on: a progress ring or bar, with or without words, even when the app is closed. Done \u2713 for a few minutes after.",
+          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.11.0/Violet-1.11.0-unsigned.ipa",
+          "size": 755467,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.10.0",
           "date": "2026-12-19T01:51:25Z",
           "localizedDescription": "Your Violet chat now follows you: open Violet on another computer and the conversation comes with you.",
@@ -84,14 +92,6 @@
           "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.6.0/Violet-1.6.0-unsigned.ipa",
           "size": 537267,
           "minOSVersion": "16.0"
-        },
-        {
-          "version": "1.5.0",
-          "date": "2026-12-16T03:43:19Z",
-          "localizedDescription": "New Your computers screen: name, OS, Violet version and online status for each computer. Finds your other Violet computers by itself. Still opens when a computer is off, and reconnects by itself. Rename computers by swiping left.",
-          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.5.0/Violet-1.5.0-unsigned.ipa",
-          "size": 530047,
-          "minOSVersion": "16.0"
         }
       ],
       "appPermissions": {
@@ -101,11 +101,11 @@
           "NSCameraUsageDescription": "Take a photo to send to Violet."
         }
       },
-      "version": "1.10.0",
-      "versionDate": "2026-12-19T01:51:25Z",
-      "versionDescription": "Your Violet chat now follows you: open Violet on another computer and the conversation comes with you.",
-      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.10.0/Violet-1.10.0-unsigned.ipa",
-      "size": 716374
+      "version": "1.11.0",
+      "versionDate": "2026-12-20T00:02:30Z",
+      "versionDescription": "Widgets show what Violet is working on: a progress ring or bar, with or without words, even when the app is closed. Done \u2713 for a few minutes after.",
+      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.11.0/Violet-1.11.0-unsigned.ipa",
+      "size": 755467
     }
   ],
   "news": [],
