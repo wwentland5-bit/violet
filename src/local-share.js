@@ -19,7 +19,7 @@
     box.innerHTML = '';
     let offers = [];
     try { offers = await window.violet.local.offers(); } catch { }
-    for (const o of offers) {
+    for (const o of Array.isArray(offers) ? offers : []) {
       const row = document.createElement('div');
       row.className = 'ls-row';
       const t = document.createElement('span');

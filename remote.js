@@ -246,7 +246,7 @@ class PhoneServer {
     // so they're let in by Tailscale identity: only my own devices) -----
     if (p === '/api/progress' && req.method === 'GET') {
       if (!this.device(req) && !(await this.sameAccount(req))) return this.json(res, 401, { error: 'Not paired.' });
-      return this.json(res, 200, this.progress ? this.progress.snapshot() : { active: false, last: null });
+      return this.json(res, 200, this.progress ? this.progress.snapshot() : { active: false, last: null });   // newest task, phone or computer
     }
     if (p === '/api/chat/stop' && req.method === 'POST') {
       if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
@@ -374,10 +374,10 @@ class PhoneServer {
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
       const write = (o) => { try { res.write(JSON.stringify(o) + '\n'); } catch { /* phone left */ } };
       // How far along it is (bar, steps, percent) while the answer comes in
-      const off = this.progress ? this.progress.subscribe((pr) => { if (pr.active && pr.source === 'phone') write({ t: 'progress', p: pr }); }) : () => {};
+      const off = this.progress ? this.progress.subscribe((pr) => { if (pr.active && pr.source === 'phone') write({ t: 'progress', p: pr }); }) : () => {};   // only this phone task's bar
       let result;
       try { result = await this.chat(text, (t) => write({ t: 'delta', x: t }), { images, camera }); } finally { off(); }
-      write({ t: 'done', text: result.text || '', error: result.error || null, cards: result.cards || [] });
+      write({ t: 'done', text: result.text || '', error: result.error || null, cards: result.cards || [], suggest: result.suggest || [] });
       return res.end();
     }
 

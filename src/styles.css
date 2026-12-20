@@ -1714,3 +1714,8 @@ body.custom-ui-on .app .shell { visibility: hidden; }
 .status-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2, var(--accent))); border-radius: inherit; transition: width .6s ease; }
 .status.bar-only #status-text, .status.bar-only .dots { display: none; }
 @media (prefers-reduced-motion: reduce) { .status-bar i { transition: none; } }
+
+/* Follow-up suggestions under an answer */
+.suggest-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.suggest-chip { border: 1px solid var(--border); background: var(--surface-2, rgba(255,255,255,.05)); color: var(--text); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.suggest-chip:hover { border-color: var(--accent); color: var(--accent); }

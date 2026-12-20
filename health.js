@@ -36,6 +36,9 @@ async function runHealthCheck(d) {
     else if (u.state === 'downloading' || u.state === 'available') add('Violet', 'App version', 'ok', `${v}: downloading ${u.version || 'an update'}.`);
     else if (u.state === 'error') add('Violet', 'App version', 'warn', `${v}: the last update check failed (${String(u.message || '').slice(0, 100)}).`, { id: 'check-update', label: 'Check again' });
     else add('Violet', 'App version', 'ok', `${v} (${os.platform() === 'win32' ? 'Windows' : os.platform() === 'darwin' ? 'macOS' : 'Linux'})`);
+    // Errors Violet wrote down while running (crashes it survived)
+    const errs = (d.recentErrors ? d.recentErrors() : []).filter(e => Date.now() - e.at < 86400000);
+    if (errs.length) add('Violet', 'Errors', errs.length > 3 ? 'warn' : 'ok', `${errs.length} problem${errs.length === 1 ? '' : 's'} in the last day (Violet kept running). Latest: ${errs[errs.length - 1].text.split('\n')[0].slice(0, 140)}`, { id: 'copy-errors', label: 'Copy errors' });
   });
 
   // ---------- Brain ----------

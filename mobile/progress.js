@@ -58,7 +58,7 @@
       },
       end(ok) {
         clearInterval(tick);
-        pct = 100; render();
+        pct = 100; shown = { ...shown, label: ok ? 'Done' : 'Stopped', of: 0 }; render();
         box.classList.add(ok ? 'done' : 'failed');
         toNative({ ...shown, active: false, percent: ok ? 100 : pct, ok }, true);
         setTimeout(() => box.remove(), ok ? 900 : 2500);

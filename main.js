@@ -10,7 +10,18 @@ const {
   screen, nativeImage, dialog, shell, session, clipboard, Notification, powerSaveBlocker, safeStorage, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { Progress, PROGRESS_PROMPT } = require('./progress');
+// ---------- Errors while running: write them down instead of crashing or showing a scary box ----------
+const recentErrors = [];
+function logError(kind, err) {
+  const text = String((err && err.stack) || err).slice(0, 4000);
+  recentErrors.push({ at: Date.now(), kind, text });
+  if (recentErrors.length > 50) recentErrors.shift();
+  try { fs.appendFileSync(path.join(app.getPath('userData'), 'violet-errors.log'), `[${new Date().toISOString()}] ${kind} (v${app.getVersion()})\n${text}\n\n`); } catch { /* best effort */ }
+  console.error(kind, text);
+}
+process.on('uncaughtException', (err) => logError('Uncaught error', err));
+process.on('unhandledRejection', (err) => logError('Unhandled promise', err));
+const { Progress, PROGRESS_PROMPT, SUGGEST_PROMPT, suggestions } = require('./progress');
 const progress = new Progress();   // how far along the current task is (computer + phone)
 const { pathToFileURL } = require('url');
 
@@ -307,7 +318,7 @@ function buildInstructions(deep) {
   text += '\n\n' + callMeBlock();
   const comps = computersBlock();
   if (comps) text += '\n\n' + comps;
-  text += '\n\n' + PROGRESS_PROMPT;
+  text += '\n\n' + PROGRESS_PROMPT + '\n\n' + SUGGEST_PROMPT;
   if (deep) text += DEEP_INSTRUCTIONS;
   return text;
 }
@@ -508,8 +519,9 @@ progress.on('change', (p) => {
   send('progress:changed', p);
   if (win && !win.isDestroyed()) {
     try {
-      if (p.active) win.setProgressBar(Math.max(0.02, p.percent / 100));
-      else { win.setProgressBar(-1); if (p.last && !win.isFocused()) win.flashFrame(true); }
+      const any = progress.current;   // taskbar shows whichever task is running
+      if (any) win.setProgressBar(Math.max(0.02, any.percent / 100));
+      else { win.setProgressBar(-1); if (!p.active && p.last && !win.isFocused()) win.flashFrame(true); }
     } catch { /* not supported here */ }
   }
 });
@@ -957,7 +969,7 @@ try { phoneChat = JSON.parse(fs.readFileSync(path.join(USER_DIR, 'phone-chat.jso
 /** Remove Violet's action tags so the phone shows/speaks clean text. */
 function stripTags(t) {
   return String(t || '')
-    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer|violet_progress)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer|violet_progress|violet_suggest)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer)\b[^>]*\/>/gi, '')
     .replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -1021,13 +1033,13 @@ async function runPhoneChat(text, onText, opts = {}) {
       }
     } catch (err) { return { error: `Couldn't use the camera picture: ${err.message}` }; }
   }
-  progress.start(text, 'phone');
+  const pid = progress.start(text, 'phone');
   const res = await phoneBridge.run({
     input: `<violet_instructions>\n${instructions}${earlier}\n</violet_instructions>\n\n${text}${extra}`,
     model: settings.normalModel, allowedTools: tools, addDirs: [],
-    onText: (t) => { progress.text(t); onText(t); }, onStatus: (s) => progress.step(extra && /screen/i.test(s) ? 'Looking at the picture…' : s)
-  });
-  progress.finish(!res.error || !!res.text, res.error && !res.text ? res.error : '');
+    onText: (t) => { progress.text(pid, t); onText(t); }, onStatus: (s) => progress.step(pid, extra && /screen/i.test(s) ? 'Looking at the picture…' : s)
+  }).catch((err) => ({ text: '', error: err.message }));
+  progress.finish(pid, !res.error || !!res.text, res.error && !res.text ? res.error : '');
   if (earlier && !res.error) delete phoneChat.contextPending;
   const full = res.text || '';
   memory.applyTags(full, settings.memoryAuto);
@@ -1042,7 +1054,7 @@ async function runPhoneChat(text, onText, opts = {}) {
   phoneChat.sessionId = phoneBridge.sessionId || phoneChat.sessionId;
   phoneChat.messages = [...(phoneChat.messages || []), { role: 'user', text, at: Date.now() }, { role: 'assistant', text: shown, at: Date.now() }].slice(-60);
   try { fs.writeFileSync(PHONE_CHAT_FILE(), JSON.stringify(phoneChat)); } catch { /* best effort */ }
-  return { text: shown, error: res.error && !full ? res.error : null, cards };
+  return { text: shown, error: res.error && !full ? res.error : null, cards, suggest: suggestions(full) };
 }
 
 // ---------- "Make my prompt": you say what you like, Violet writes its own instructions ----------
@@ -1458,16 +1470,16 @@ function setupIpc() {
 
     const instructions = buildInstructions(deep) + (dash ? '\n\n' + dashboard.promptBlock() : '');
     const input = `<violet_instructions>\n${instructions}\n</violet_instructions>\n\n${text.trim()}${extra}`;
-    progress.start(text, 'computer');
+    const pid = progress.start(text, 'computer');
     bridge.run({
       input,
       model: deep ? settings.deepModel : settings.normalModel,
       allowedTools: [...new Set(tools)],
       addDirs,
-      onText: (t) => { progress.text(t); emit({ type: 'delta', text: t }); },
-      onStatus: (s) => { progress.step(s); emit({ type: 'status', text: deep && s === 'Thinking…' ? 'Thinking deeply…' : s }); }
-    }).then((res) => {
-      progress.finish(!res.error || !!res.text, res.error && !res.text ? res.error : '');
+      onText: (t) => { progress.text(pid, t); emit({ type: 'delta', text: t }); },
+      onStatus: (s) => { progress.step(pid, s); emit({ type: 'status', text: deep && s === 'Thinking…' ? 'Thinking deeply…' : s }); }
+    }).catch((err) => ({ text: '', error: err.message })).then((res) => {
+      progress.finish(pid, !res.error || !!res.text, res.error && !res.text ? res.error : '');
       if (res.error) emit({ type: 'error', text: res.error });
       // Memories Violet decided to save / forget
       const mem = memory.applyTags(res.text, settings.memoryAuto);
@@ -1852,7 +1864,7 @@ function setupIpc() {
       runTailscale, phonePort: () => (phone && phone.port) || 0,
       voiceStatus: () => voice.status(), input, stats: statsMod,
       fleetList: async () => { try { return await fleet.list(); } catch { return []; } },
-      wakeInfo, systemPreferences, adblock: () => (adblock ? adblock.status() : null)
+      wakeInfo, systemPreferences, adblock: () => (adblock ? adblock.status() : null), recentErrors: () => recentErrors
     });
     return lastHealth;
   });
@@ -1863,6 +1875,9 @@ function setupIpc() {
       case 'check-update': if (updater) updater.check(true); return { ok: true, text: 'Checking for updates…' };
       case 'phone-connect': try { await phoneConnectInfo(false); return { ok: true, text: 'Phone address turned on.' }; } catch (err) { return { ok: false, error: err.message }; }
       case 'backup-now': backup.run({ quiet: false }).catch(() => {}); return { ok: true, text: 'Backing up…' };
+      case 'copy-errors':
+        clipboard.writeText(`Violet ${app.getVersion()} (${process.platform}) recent errors:\n\n` + recentErrors.slice(-10).map(e => `[${new Date(e.at).toLocaleString()}] ${e.kind}\n${e.text}`).join('\n\n'));
+        return { ok: true, text: 'Copied. Paste it to Claude to get it fixed.' };
       case 'mac-accessibility': shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'); return { ok: true };
       case 'mac-screen': shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'); return { ok: true };
       default: return { ok: true, tab: id.replace(/^open-/, '') };   // the window opens that Settings tab
@@ -1963,6 +1978,19 @@ if (!app.requestSingleInstanceLock()) {
     loadPromptFiles();
     ensureFolders();
     saveSettings();
+    // Mac: running from the Downloads folder or the disk image puts Violet in a temporary
+    // read-only copy ("App Translocation"), and then it can't update itself. Offer to move it.
+    if (process.platform === 'darwin' && app.isPackaged && !settings.macMoveAsked) {
+      try {
+        if (!app.isInApplicationsFolder()) {
+          settings.macMoveAsked = true; saveSettings();
+          const r = dialog.showMessageBoxSync({ type: 'question', buttons: ['Move to Applications', 'Not now'], defaultId: 0, cancelId: 1,
+            message: 'Move Violet to your Applications folder?',
+            detail: 'Violet is running from a temporary copy, so it can\'t update itself. Moving it fixes that. Violet will restart.' });
+          if (r === 0) app.moveToApplicationsFolder();
+        }
+      } catch (err) { logError('Move to Applications', err); }
+    }
 
     bridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-chats.json') });
     // Claude Code deny rules for protected places (Windows, Program Files, password stores…)

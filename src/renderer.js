@@ -514,7 +514,10 @@ function displayText(raw) {
     .replace(/<forget>\s*m\d+\s*<\/forget>/gi, '')
     .replace(/<violet_widget>[\s\S]*?<\/violet_widget>/gi, '')
     .replace(/<violet_computer\b[^>]*(\/>|>[\s\S]*?<\/violet_computer>)/gi, '')
-    .replace(/<(remember|forget|violet_widget|violet_computer)\b[\s\S]*$/i, '');
+    .replace(/<violet_progress\b[^>]*>[\s\S]*?<\/violet_progress>/gi, '')                   // Violet's hidden plan (progress bar)
+    .replace(/<violet_suggest>[\s\S]*?<\/violet_suggest>/gi, '')                                // follow-up buttons (shown under the answer)
+    .replace(/<(violet_reminder|violet_call|violet_callme)\b[^>]*(\/>|>[\s\S]*?<\/\1>)/gi, '')
+    .replace(/<(remember|forget|violet_(?!file)\w+)\b[\s\S]*$/i, '');   // a hidden tag still streaming in (file changes are handled below)
   t = t.replace(/<violet_file\s+path="([^"]+)"(?:\s+action="(\w+)")?\s*>[\s\S]*?<\/violet_file>/gi,
     (_, p, a) => `\n\n> ${a === 'delete' ? '🗑️' : '📝'} **${p}**: ${a === 'delete' ? 'delete' : 'change'} ready below\n\n`);
   // A block that's still streaming in
@@ -557,6 +560,19 @@ function finishMessage(stopped, { speak = true } = {}) {
     setTimeout(() => { copy.textContent = 'Copy'; }, 1200);
   });
   actions.append(copy);
+  // Follow-ups Violet suggested: tap one to send it
+  const sm = /<violet_suggest>([\s\S]*?)<\/violet_suggest>/i.exec(msg.raw);
+  if (sm && !stopped) {
+    const row = document.createElement('div');
+    row.className = 'suggest-row';
+    for (const s of sm[1].split('|').map(x => x.replace(/[<>]/g, '').trim()).filter(x => x && x.length <= 60).slice(0, 3)) {
+      const b = document.createElement('button');
+      b.className = 'suggest-chip'; b.textContent = s;
+      b.addEventListener('click', () => { row.remove(); sendMessage(s); });
+      row.append(b);
+    }
+    if (row.children.length) msg.el.append(row);
+  }
   msg.el.append(actions);
 }
 

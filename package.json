@@ -2,7 +2,7 @@
   "name": "violet",
   "version": "4.27.0",
   "description": "Violet - a personal Jarvis-style AI assistant powered by Claude Code",
-  "main": "main.js",
+  "main": "boot.js",
   "author": "Wyatt Wentland",
   "license": "UNLICENSED",
   "private": true,

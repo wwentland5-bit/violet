@@ -111,7 +111,7 @@
   }
   window.VioletApp = { api, show: (w) => show(w), native, reload, confirmIdentity, liveState, frameProvider: null,
     toggleTalk: () => (talkMode ? (rec ? stopListening(true) : talkNext()) : startTalk()), endTalk: () => endTalk(),
-    sendText: (t) => send(String(t || '')), onReply: (fn) => { replyHooks.push(fn); }, isBusy: () => busy,
+    sendText: (t) => send(String(t || '')), speak: (t) => { unlockAudio(); speakText(String(t || '')); }, onReply: (fn) => { replyHooks.push(fn); }, isBusy: () => busy,
     // Notes made in Offline Violet (iPhone app) → the computer's memory. Resolves with how many were added.
     syncNotes: async (items) => {
       const res = await api('/api/memory/import', { method: 'POST', json: { items: Array.isArray(items) ? items : [] } });
@@ -250,6 +250,20 @@
       bubble.classList.remove('thinking');
       bubble.innerHTML = format(answer || '(no answer)');
       if (final && final.cards && final.cards.length) final.cards.forEach(renderCall);
+      // Follow-ups Violet suggested: tap one to send it
+      document.querySelectorAll('.suggest-row').forEach((r) => r.remove());
+      if (final && Array.isArray(final.suggest) && final.suggest.length) {
+        const row = document.createElement('div');
+        row.className = 'suggest-row';
+        for (const s of final.suggest.slice(0, 3)) {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'suggest-chip'; b.textContent = String(s).slice(0, 60);
+          b.addEventListener('click', () => { row.remove(); send(String(s)); });
+          row.append(b);
+        }
+        messages.append(row);   // after the (fading) progress bar
+        messages.scrollTop = messages.scrollHeight;
+      }
       if (talkMode) setTalkUi('Violet is talking…');
       if (speak && answer) speakText(answer);
       else if (talkMode) setTimeout(talkNext, 300);
@@ -261,6 +275,11 @@
       if (prog) prog.end(false);
       bubble.remove();
       addMsg('assistant', err.message === 'Failed to fetch' || err.message === 'Load failed' ? 'Can\'t reach your PC. Is it on, with Violet and Tailscale running?' : err.message, 'error');
+      // One tap to send it again
+      const again = document.createElement('div'); again.className = 'suggest-row';
+      const tb = document.createElement('button'); tb.type = 'button'; tb.className = 'suggest-chip'; tb.textContent = '↻ Try again';
+      tb.addEventListener('click', () => { again.remove(); send(text); });
+      again.append(tb); messages.append(again);
       setConn(false, 'Not connected');
       if (talkMode) endTalk();
       emitReply({ type: 'done', text: '', error: err.message });
