@@ -177,8 +177,14 @@ while let line = readLine() {
         case "media": try media(c["key"] as? String ?? "")
         case "waitmods": waitMods((c["ms"] as? NSNumber)?.intValue ?? 1500)
         case "open":
-            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/open"); p.arguments = [decoded()]
+            // Links and paths open as they are; a plain name ("Safari") opens that app
+            let target = decoded()
+            let isLinkOrPath = target.contains("://") || target.hasPrefix("/") || target.hasPrefix("~")
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            p.arguments = isLinkOrPath ? [target] : ["-a", target]
             try p.run()
+            p.waitUntilExit()
+            if p.terminationStatus != 0 { throw Fail(message: "Couldn't open \(target)") }
         default: throw Fail(message: "Unknown action \(op)")
         }
         say("OK \(id)")

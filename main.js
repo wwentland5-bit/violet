@@ -10,6 +10,28 @@ const {
   screen, nativeImage, dialog, shell, session, clipboard, Notification, powerSaveBlocker, safeStorage, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
+// ---------- Control mode: what this computer needs before Violet can use the mouse and keyboard ----------
+function controlProblem() {
+  if (process.platform === 'darwin') {
+    if (!systemPreferences.isTrustedAccessibilityClient(false)) {
+      systemPreferences.isTrustedAccessibilityClient(true);   // shows macOS's own "allow" prompt
+      return 'Control mode needs permission on this Mac: System Settings → Privacy & Security → Accessibility → turn on Violet. Then try again.';
+    }
+    if (systemPreferences.getMediaAccessStatus('screen') !== 'granted') {
+      return 'Control mode needs to see your screen: System Settings → Privacy & Security → Screen & System Audio Recording → turn on Violet, then quit and reopen Violet.';
+    }
+    return '';
+  }
+  if (process.platform === 'linux') {
+    if (process.env.XDG_SESSION_TYPE === 'wayland') return 'This Linux desktop uses Wayland, which blocks apps from controlling the mouse. Log out and pick an X11 session (on Ubuntu: the gear icon → "Ubuntu on Xorg"), then try again.';
+    try { const p = require('./linux-input').linuxProblem(); if (p) return p; } catch (err) { return err.message; }
+    const hasXdotool = String(process.env.PATH || '/usr/bin:/bin').split(':').some(d => { try { return fs.statSync(path.join(d, 'xdotool')).isFile(); } catch { return false; } });
+    if (!hasXdotool) return 'Control mode on Linux needs a small tool called xdotool. Install it with:  sudo apt install xdotool  (Fedora: sudo dnf install xdotool), then try again.';
+    return '';
+  }
+  return process.platform === 'win32' ? '' : 'Control mode doesn\'t work on this kind of computer yet.';
+}
+
 // ---------- Errors while running: write them down instead of crashing or showing a scary box ----------
 const recentErrors = [];
 function logError(kind, err) {
@@ -1684,7 +1706,8 @@ function setupIpc() {
   // Control mode: the renderer only calls this after you click "Allow".
   ipcMain.handle('control:start', (_e, { text, deep }) => {
     if (isBusy()) return { ok: false, error: 'Violet is still busy.' };
-    if (process.platform !== 'win32') return { ok: false, error: 'Control mode only works on Windows.' };
+    const problem = controlProblem();
+    if (problem) return { ok: false, error: problem };
     if (typeof text !== 'string' || !text.trim()) return { ok: false, error: 'Empty task.' };
     win.hide(); // get out of the way so Violet can see and click your screen
     chats.addUser(text.trim(), { kind: 'control', deep: !!deep });
@@ -1694,6 +1717,7 @@ function setupIpc() {
   });
 
   ipcMain.handle('control:stop', () => { agent.stop(); return { ok: true }; });
+  ipcMain.handle('control:check', () => ({ problem: controlProblem() }));
 
   // Browse mode: Violet drives its own browser. No permission card needed since it
   // never touches your screen, but it still asks before buying/sending/deleting.

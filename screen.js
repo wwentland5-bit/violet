@@ -55,13 +55,16 @@ async function captureScreen(dir, name, hideWindows = []) {
   const file = path.join(dir, `${name}.jpg`);
   fs.writeFileSync(file, img.toJPEG(80));
 
+  // Mac moves the mouse in "points" (half the pixels on a Retina screen); Windows/Linux use pixels
+  const mouseW = process.platform === 'darwin' ? display.size.width : physW;
+  const mouseH = process.platform === 'darwin' ? display.size.height : physH;
   return {
     file,
     width,
     height,
-    // multiply screenshot coords by these to get real pixels
-    scaleX: physW / width,
-    scaleY: physH / height
+    // multiply screenshot coords by these to get mouse coordinates
+    scaleX: mouseW / width,
+    scaleY: mouseH / height
   };
 }
 

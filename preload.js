@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('violet', {
   control: {
     // Only called after the user clicks "Allow" on the permission card
     start: (text, deep) => ipcRenderer.invoke('control:start', { text, deep }),
+    check: () => ipcRenderer.invoke('control:check'),
     stop: () => ipcRenderer.invoke('control:stop')
   },
   design: {

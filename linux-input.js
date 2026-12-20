@@ -73,8 +73,21 @@ async function runLinux(cmd) {
       return xdo(['key', '--clearmodifiers', names.join('+')]);
     }
     case 'waitmods': return new Promise(r => setTimeout(r, 120));
-    case 'open':
-      return new Promise((resolve, reject) => execFile('xdg-open', [dec(cmd.b64)], { timeout: 10000 }, (e) => (e ? reject(e) : resolve())));
+    case 'open': {
+      // Links and files: xdg-open. A plain program name ("firefox"): start that program.
+      const target = dec(cmd.b64);
+      if (/^[a-z0-9][a-z0-9_+-]*$/i.test(target)) {   // a program name, not a link or file
+        return new Promise((resolve, reject) => {
+          const { spawn } = require('child_process');
+          const name = target.toLowerCase();
+          let child;
+          try { child = spawn(name, [], { detached: true, stdio: 'ignore' }); } catch (e) { return reject(e); }
+          child.once('error', () => reject(new Error(`Couldn't find a program called "${target}". Try its exact command name, or open it with the app menu.`)));
+          child.once('spawn', () => { child.unref(); resolve(); });
+        });
+      }
+      return new Promise((resolve, reject) => execFile('xdg-open', [target], { timeout: 10000 }, (e) => (e ? reject(e) : resolve())));
+    }
     default: throw new Error(`Unknown action ${cmd.op}`);
   }
 }

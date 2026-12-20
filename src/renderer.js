@@ -1040,6 +1040,8 @@ function setupEvents() {
     updateModeUi();
     toast(control ? 'Control mode on: Violet will ask before acting' : 'Control mode off');
     inputEl.focus();
+    // Mac/Linux: say right away if a permission or tool is missing
+    if (control && window.violet.control.check) window.violet.control.check().then((r) => { if (r && r.problem) toast(r.problem, 10000); }).catch(() => {});
   });
 
   presetSelect.addEventListener('change', async () => {
