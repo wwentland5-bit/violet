@@ -11,15 +11,27 @@ const {
 const path = require('path');
 const fs = require('fs');
 // ---------- Control mode: what this computer needs before Violet can use the mouse and keyboard ----------
-const MAC_REDO = ' If Violet is already turned on there, macOS may be remembering an older copy (it does that after updates): select Violet, click −, then + and add Violet from Applications again. Then quit and reopen Violet.';
+const MAC_REDO = ' If Violet already shows as ON there: select Violet, click −, then + and add Violet from Applications again, then quit and reopen Violet.';
 async function controlProblem() {
   if (process.platform === 'darwin') {
-    if (!systemPreferences.isTrustedAccessibilityClient(false)) {
-      systemPreferences.isTrustedAccessibilityClient(true);   // shows macOS's own "allow" prompt
-      return 'Control mode needs permission on this Mac: System Settings → Privacy & Security → Accessibility → turn on Violet. Then try again.' + MAC_REDO;
+    const where = `(Violet ${app.getVersion()} at ${app.getAppPath().replace(/\/Contents\/Resources\/app\.asar$/, '')})`;
+    // Permissions belong to one copy of Violet: running from Downloads or the disk image never works
+    try {
+      if (app.isPackaged && !app.isInApplicationsFolder()) {
+        return `Violet is running from outside your Applications folder ${where}, so macOS won't let it control the Mac. Quit Violet, drag it into Applications, open it from there, then allow it again.`;
+      }
+    } catch { /* older macOS: skip */ }
+    // Accessibility: ask macOS, and if it says no, test for real (a 0-pixel mouse move)
+    let canControl = systemPreferences.isTrustedAccessibilityClient(false);
+    if (!canControl) {
+      try { await input.start(); const p = screen.getCursorScreenPoint(); await input.move(p.x, p.y); canControl = true; }
+      catch { canControl = false; }
     }
-    // macOS's answer here is often stale (until Violet restarts, or after an update), so don't trust it alone:
-    // take a tiny real screenshot. If that works, Violet can see the screen.
+    if (!canControl) {
+      systemPreferences.isTrustedAccessibilityClient(true);   // shows macOS's own "allow" prompt
+      return `Missing: ACCESSIBILITY (to move the mouse and type). System Settings → Privacy & Security → Accessibility → turn on Violet.${MAC_REDO} ${where}`;
+    }
+    // Screen Recording: macOS's answer is often stale, so take a tiny real screenshot
     if (systemPreferences.getMediaAccessStatus('screen') !== 'granted') {
       let ok = false;
       try {
@@ -27,7 +39,7 @@ async function controlProblem() {
         const src = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 160, height: 100 } });
         ok = src.length > 0 && !src[0].thumbnail.isEmpty();
       } catch { ok = false; }
-      if (!ok) return 'Control mode needs to see your screen: System Settings → Privacy & Security → Screen & System Audio Recording → turn on Violet, then quit and reopen Violet.' + MAC_REDO;
+      if (!ok) return `Missing: SCREEN RECORDING (to see the screen). System Settings → Privacy & Security → Screen & System Audio Recording → turn on Violet, then quit and reopen Violet.${MAC_REDO} ${where}`;
     }
     return '';
   }

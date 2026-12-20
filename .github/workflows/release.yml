@@ -200,12 +200,51 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npx electron-builder --mac dir --arm64 --publish never
 
-      - name: Sign (ad-hoc) and make the .dmg
+      # macOS ties permissions (Accessibility, Screen Recording) to the app's signature.
+      # Ad-hoc signatures change with every build, so the Mac forgot Violet's permissions after
+      # each update. Signing every build with the SAME certificate keeps them.
+      # The certificate is made once and kept in this cache (or comes from the MAC_SIGN_P12 secret).
+      - name: Keep Violet's Mac signing certificate
+        uses: actions/cache@v4
+        with:
+          path: /Users/runner/violet-mac-sign
+          key: violet-mac-sign-v1
+
+      - name: Sign with Violet's certificate and make the .dmg
+        env:
+          MAC_SIGN_P12: ${{ secrets.MAC_SIGN_P12 }}
         run: |
+          set -e
           APP="$(ls -d dist/mac-arm64/*.app | head -1)"
           ls "$APP/Contents/Resources/bin"
-          codesign --force --deep --sign - "$APP"
-          codesign --verify --deep "$APP"
+          D=/Users/runner/violet-mac-sign; mkdir -p "$D"
+          if [ -n "$MAC_SIGN_P12" ]; then echo "$MAC_SIGN_P12" | base64 --decode > "$D/violet.p12"; fi
+          if [ ! -f "$D/violet.p12" ]; then
+            echo "Making Violet's signing certificate (first time only)"
+            printf '%s\n' '[req]' 'distinguished_name=dn' 'x509_extensions=ext' 'prompt=no' '[dn]' 'CN=Violet Self-Signed' \
+              '[ext]' 'basicConstraints=critical,CA:false' 'keyUsage=critical,digitalSignature' 'extendedKeyUsage=critical,codeSigning' > /tmp/cs.cnf
+            openssl req -x509 -newkey rsa:2048 -nodes -days 7300 -keyout "$D/key.pem" -out "$D/cert.pem" -config /tmp/cs.cnf
+            # -legacy: macOS's keychain can't read the newer PKCS#12 encryption
+            openssl pkcs12 -export -legacy -inkey "$D/key.pem" -in "$D/cert.pem" -out "$D/violet.p12" -passout pass:violet \
+              || openssl pkcs12 -export -inkey "$D/key.pem" -in "$D/cert.pem" -out "$D/violet.p12" -passout pass:violet
+          fi
+          KC="$RUNNER_TEMP/violet-sign.keychain-db"
+          security create-keychain -p ci "$KC"
+          security set-keychain-settings "$KC"
+          security unlock-keychain -p ci "$KC"
+          security import "$D/violet.p12" -k "$KC" -P violet -T /usr/bin/codesign
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci "$KC" > /dev/null
+          # Trust it for code signing on this build machine (not on your Mac)
+          openssl pkcs12 -in "$D/violet.p12" -passin pass:violet -nokeys -legacy -out "$RUNNER_TEMP/cert.pem" 2>/dev/null \
+            || openssl pkcs12 -in "$D/violet.p12" -passin pass:violet -nokeys -out "$RUNNER_TEMP/cert.pem"
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem" || true
+          HASH=$(security find-identity -p codesigning "$KC" | awk '/Violet Self-Signed/{print $2; exit}')
+          if [ -z "$HASH" ]; then security find-identity -p codesigning "$KC"; echo "No signing identity"; exit 1; fi
+          codesign --force --deep --sign "$HASH" --keychain "$KC" "$APP"
+          codesign --verify --deep --verbose=2 "$APP"
+          echo "Designated requirement (must be the same every build):"
+          codesign -d -r- "$APP" 2>&1 | tail -2
           mkdir -p dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Applications
           hdiutil create -volname "Violet" -srcfolder dmg -ov -format UDZO "Violet-mac-arm64-$VERSION.dmg"
           ls -la *.dmg
