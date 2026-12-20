@@ -11,14 +11,23 @@ const {
 const path = require('path');
 const fs = require('fs');
 // ---------- Control mode: what this computer needs before Violet can use the mouse and keyboard ----------
-function controlProblem() {
+const MAC_REDO = ' If Violet is already turned on there, macOS may be remembering an older copy (it does that after updates): select Violet, click −, then + and add Violet from Applications again. Then quit and reopen Violet.';
+async function controlProblem() {
   if (process.platform === 'darwin') {
     if (!systemPreferences.isTrustedAccessibilityClient(false)) {
       systemPreferences.isTrustedAccessibilityClient(true);   // shows macOS's own "allow" prompt
-      return 'Control mode needs permission on this Mac: System Settings → Privacy & Security → Accessibility → turn on Violet. Then try again.';
+      return 'Control mode needs permission on this Mac: System Settings → Privacy & Security → Accessibility → turn on Violet. Then try again.' + MAC_REDO;
     }
+    // macOS's answer here is often stale (until Violet restarts, or after an update), so don't trust it alone:
+    // take a tiny real screenshot. If that works, Violet can see the screen.
     if (systemPreferences.getMediaAccessStatus('screen') !== 'granted') {
-      return 'Control mode needs to see your screen: System Settings → Privacy & Security → Screen & System Audio Recording → turn on Violet, then quit and reopen Violet.';
+      let ok = false;
+      try {
+        const { desktopCapturer } = require('electron');
+        const src = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 160, height: 100 } });
+        ok = src.length > 0 && !src[0].thumbnail.isEmpty();
+      } catch { ok = false; }
+      if (!ok) return 'Control mode needs to see your screen: System Settings → Privacy & Security → Screen & System Audio Recording → turn on Violet, then quit and reopen Violet.' + MAC_REDO;
     }
     return '';
   }
@@ -1704,9 +1713,9 @@ function setupIpc() {
   ipcMain.handle('window:fullscreen', () => win.setFullScreen(!win.isFullScreen()));
 
   // Control mode: the renderer only calls this after you click "Allow".
-  ipcMain.handle('control:start', (_e, { text, deep }) => {
+  ipcMain.handle('control:start', async (_e, { text, deep }) => {
     if (isBusy()) return { ok: false, error: 'Violet is still busy.' };
-    const problem = controlProblem();
+    const problem = await controlProblem();
     if (problem) return { ok: false, error: problem };
     if (typeof text !== 'string' || !text.trim()) return { ok: false, error: 'Empty task.' };
     win.hide(); // get out of the way so Violet can see and click your screen
@@ -1717,7 +1726,7 @@ function setupIpc() {
   });
 
   ipcMain.handle('control:stop', () => { agent.stop(); return { ok: true }; });
-  ipcMain.handle('control:check', () => ({ problem: controlProblem() }));
+  ipcMain.handle('control:check', async () => ({ problem: await controlProblem() }));
 
   // Browse mode: Violet drives its own browser. No permission card needed since it
   // never touches your screen, but it still asks before buying/sending/deleting.
