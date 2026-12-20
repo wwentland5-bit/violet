@@ -10,6 +10,8 @@ const {
   screen, nativeImage, dialog, shell, session, clipboard, Notification, powerSaveBlocker, safeStorage, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { Progress, PROGRESS_PROMPT } = require('./progress');
+const progress = new Progress();   // how far along the current task is (computer + phone)
 const { pathToFileURL } = require('url');
 
 const { ClaudeBridge } = require('./claude');
@@ -1079,8 +1081,6 @@ function savePersonalPrompt({ likes, prompt, activate = true }) {
 
 // ---------- Tailscale: find this PC's address, make sure the phone app is served ----------
 const ts = require('./tailscale');
-const { Progress, PROGRESS_PROMPT } = require('./progress');
-const progress = new Progress();   // how far along the current task is (computer + phone)
 const { AdBlock } = require('./adblock');
 let adblock = null;
 // Tailscale names for the ad-block stats ("iPhone", "gaming-pc"), cached 5 min

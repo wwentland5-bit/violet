@@ -75,6 +75,11 @@ jobs:
             fs.writeFileSync('package.json', JSON.stringify(p, null, 2));
           "
 
+      - name: Startup check (Violet must start before anything is released)
+        run: |
+          npm install --no-fund --no-audit
+          node .github/startup-smoke.js main.js
+
       - name: Create the tag and ONE draft release
         # A release needs a real tag. When run by hand (no tag pushed) the tag is
         # made here; tags pushed with GITHUB_TOKEN do not start this workflow again.
