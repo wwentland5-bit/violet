@@ -42,7 +42,7 @@
   </array>
   <key>NSFaceIDUsageDescription</key><string>Violet asks for Face ID before restarting, shutting down or controlling your computers.</string>
   <key>NSMicrophoneUsageDescription</key><string>Violet listens when you talk to it.</string>
-  <key>NSCameraUsageDescription</key><string>Take a photo to send to Violet.</string>
+  <key>NSCameraUsageDescription</key><string>Live camera: show Violet what you're looking at, or take a photo to send.</string>
   <key>NSPhotoLibraryUsageDescription</key><string>Pick a photo to send to Violet.</string>
   <key>NSAppTransportSecurity</key>
   <dict>

@@ -64,6 +64,31 @@
     </div>
     <button type="button" class="pd-pill" id="pd-pill" hidden>Back to my design</button>
 
+    <!-- Live camera: show Violet what you're looking at and talk about it -->
+    <section class="cam" id="cam" hidden aria-label="Live camera">
+      <video id="cam-video" playsinline muted autoplay></video>
+      <div class="cam-flash" id="cam-flash" aria-hidden="true"></div>
+      <div class="cam-top">
+        <button type="button" class="cam-round" id="cam-close" aria-label="Close camera"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <span class="cam-live" id="cam-live"><i></i><span id="cam-live-text">Live</span></span>
+        <div class="cam-top-r">
+          <button type="button" class="cam-round" id="cam-torch" aria-label="Flashlight" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M9 2h6l-1 7h4l-8 13 1-9H7z"/></svg></button>
+          <button type="button" class="cam-round" id="cam-flip" aria-label="Switch camera"><svg viewBox="0 0 24 24"><path d="M4 9h11l-3-3M20 15H9l3 3"/></svg></button>
+        </div>
+      </div>
+      <div class="cam-caption" id="cam-caption" aria-live="polite">
+        <p class="cam-you" id="cam-you"></p>
+        <p class="cam-answer" id="cam-answer">Point at something and talk. Violet sees what you see.</p>
+      </div>
+      <div class="cam-zoom" id="cam-zoom-wrap" hidden><input type="range" id="cam-zoom" aria-label="Zoom"></div>
+      <form class="cam-form" id="cam-form" hidden><input id="cam-input" placeholder="Ask about what you see" autocomplete="off" enterkeyhint="send"><button type="submit">Ask</button></form>
+      <div class="cam-bottom">
+        <button type="button" class="cam-pill" id="cam-what">What's this?</button>
+        <button type="button" class="cam-mic" id="cam-mic" aria-label="Talk"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button type="button" class="cam-pill" id="cam-type">Type</button>
+      </div>
+    </section>
+
     <!-- HUD: full-screen voice core (open from Talk mode) -->
     <section class="mhud" id="mhud" hidden aria-label="HUD">
       <div class="mhud-top">
@@ -97,6 +122,9 @@
         <button type="button" id="btn-talk-end">End</button>
       </div>
       <form id="send-form" class="input-row">
+        <button type="button" class="cam-open" id="btn-cam" aria-label="Live camera: show Violet what you see" title="Live camera">
+          <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        </button>
         <textarea id="input" rows="1" placeholder="Message Violet" aria-label="Message"></textarea>
         <button type="submit" class="send" id="btn-send" aria-label="Send" hidden>
           <svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
@@ -280,6 +308,7 @@
   <script src="remote-control.js"></script>
   <script src="adblock.js"></script>
   <script src="progress.js"></script>
+  <script src="camera.js"></script>
   <script src="hud-reactor.js"></script>
   <script src="hud.js"></script>
   <script src="design.js"></script>

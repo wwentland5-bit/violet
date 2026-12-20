@@ -109,7 +109,7 @@
     const speakingNow = !player.paused || ('speechSynthesis' in window && speechSynthesis.speaking);
     return { state: rec ? 'listening' : busy ? 'thinking' : speakingNow ? 'speaking' : 'idle', level: rec ? micLevel : 0, talkMode };
   }
-  window.VioletApp = { api, show: (w) => show(w), native, reload, confirmIdentity, liveState,
+  window.VioletApp = { api, show: (w) => show(w), native, reload, confirmIdentity, liveState, frameProvider: null,
     toggleTalk: () => (talkMode ? (rec ? stopListening(true) : talkNext()) : startTalk()), endTalk: () => endTalk(),
     sendText: (t) => send(String(t || '')), onReply: (fn) => { replyHooks.push(fn); }, isBusy: () => busy,
     // Notes made in Offline Violet (iPhone app) → the computer's memory. Resolves with how many were added.
@@ -201,14 +201,22 @@
     if (!text || busy) return null;
     busy = true;
     setMicState();
-    addMsg('user', text);
-    emitReply({ type: 'user', text });
+    // Live camera open? Send what it sees right now along with the question
+    let frame = null;
+    try { frame = window.VioletApp.frameProvider ? window.VioletApp.frameProvider() : null; } catch { frame = null; }
+    const userEl = addMsg('user', text);
+    if (frame) {
+      const img = document.createElement('img');
+      img.className = 'msg-photo'; img.alt = 'What the camera saw'; img.src = frame;
+      userEl.append(img);
+    }
+    emitReply({ type: 'user', text, frame: !!frame });
     const bubble = addMsg('assistant', 'Thinking…', 'thinking');
     if (talkMode) setTalkUi('Thinking…');
     const prog = window.VioletProgress ? window.VioletProgress.begin(bubble, text) : null;   // progress bar under the bubble
     let got = '';
     try {
-      const res = await api('/api/chat', { method: 'POST', json: { text } });
+      const res = await api('/api/chat', { method: 'POST', json: frame ? { text, images: [{ dataUrl: frame }], camera: true } : { text } });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Violet couldn\'t answer.');
       const reader = res.body.getReader();
       const dec = new TextDecoder();

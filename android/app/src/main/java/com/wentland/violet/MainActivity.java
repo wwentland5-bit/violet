@@ -208,18 +208,20 @@ public class MainActivity extends Activity {
         });
 
         web.setWebChromeClient(new WebChromeClient() {
-            // Microphone for Talk mode: only for your computer's page
+            // Microphone (Talk mode) and camera (Live camera): only for your computer's page
             @Override public void onPermissionRequest(PermissionRequest req) {
                 ui.post(() -> {
                     String cur = currentUrl();
                     boolean mine = cur != null && req.getOrigin().getHost() != null && req.getOrigin().getHost().equals(Uri.parse(cur).getHost());
                     if (!mine) { req.deny(); return; }
-                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        req.grant(req.getResources());
-                    } else {
-                        pendingMic = req;
-                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+                    java.util.List<String> need = new java.util.ArrayList<>();
+                    for (String r : req.getResources()) {
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.RECORD_AUDIO);
+                        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.CAMERA);
                     }
+                    if (need.isEmpty()) { req.grant(req.getResources()); return; }
+                    pendingMic = req;
+                    requestPermissions(need.toArray(new String[0]), REQ_MIC);
                 });
             }
             // Photo picker for sending pictures to Violet
@@ -327,7 +329,9 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         if (code == REQ_MIC && pendingMic != null) {
-            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) pendingMic.grant(pendingMic.getResources());
+            boolean all = results.length > 0;
+            for (int r : results) if (r != PackageManager.PERMISSION_GRANTED) all = false;
+            if (all) pendingMic.grant(pendingMic.getResources());
             else pendingMic.deny();
             pendingMic = null;
         }

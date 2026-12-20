@@ -362,16 +362,21 @@ class PhoneServer {
     }
 
     if (p === '/api/chat' && req.method === 'POST') {
-      const body = await this.readJson(req);
+      const body = await this.readJson(req, 8 * 1024 * 1024);   // room for camera frames
       const text = String(body.text || '').trim().slice(0, 4000);
       if (!text) return this.json(res, 400, { error: 'Empty message.' });
+      // Live camera: up to 3 JPEG frames of what the phone is looking at
+      const images = (Array.isArray(body.images) ? body.images : []).slice(0, 3)
+        .filter(i => i && typeof i.dataUrl === 'string' && /^data:image\/jpeg;base64,/.test(i.dataUrl) && i.dataUrl.length < 3_000_000)
+        .map(i => ({ dataUrl: i.dataUrl }));
+      const camera = !!body.camera;
       // Stream newline-delimited JSON: {"t":"delta","x":"…"} … {"t":"done", …}
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
       const write = (o) => { try { res.write(JSON.stringify(o) + '\n'); } catch { /* phone left */ } };
       // How far along it is (bar, steps, percent) while the answer comes in
       const off = this.progress ? this.progress.subscribe((pr) => { if (pr.active && pr.source === 'phone') write({ t: 'progress', p: pr }); }) : () => {};
       let result;
-      try { result = await this.chat(text, (t) => write({ t: 'delta', x: t })); } finally { off(); }
+      try { result = await this.chat(text, (t) => write({ t: 'delta', x: t }), { images, camera }); } finally { off(); }
       write({ t: 'done', text: result.text || '', error: result.error || null, cards: result.cards || [] });
       return res.end();
     }
