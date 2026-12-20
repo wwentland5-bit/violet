@@ -64,6 +64,9 @@
     </div>
     <button type="button" class="pd-pill" id="pd-pill" hidden>Back to my design</button>
 
+    <!-- "From your computer" banner -->
+    <button type="button" class="sx-banner" id="sx-banner" hidden></button>
+
     <!-- Live camera: show Violet what you're looking at and talk about it -->
     <section class="cam" id="cam" hidden aria-label="Live camera">
       <video id="cam-video" playsinline muted autoplay></video>
@@ -237,6 +240,25 @@
       </div>
       <button class="btn-soft" id="cc-cancel-shutdown" data-sys="cancelShutdown" hidden>Cancel restart / shut down</button>
 
+      <div id="pp-wrap" hidden>
+        <h3>3D printer</h3>
+        <div class="pp-card" id="pp-card">
+          <div class="pp-top"><b id="pp-state">—</b><span id="pp-job"></span></div>
+          <div class="sx-progress pp-bar"><i id="pp-bar"></i><span id="pp-pct"></span></div>
+          <div class="x-sub" id="pp-meta"></div>
+        </div>
+      </div>
+
+      <h3>Send to computer</h3>
+      <form class="x-mem-add" id="sx-form"><input id="sx-text" placeholder="Text or link → computer clipboard" autocomplete="off"><button type="submit">Send</button></form>
+      <div class="cc-row">
+        <button class="cc-btn wide" id="sx-paste" type="button">Send my clipboard</button>
+        <label class="cc-btn wide sx-file">Send photos / files<input type="file" id="sx-files" multiple hidden></label>
+      </div>
+      <div class="sx-progress" id="sx-progress" hidden><i></i><span></span></div>
+      <h3 id="sx-in-h" hidden>From your computer</h3>
+      <div id="sx-in"></div>
+
       <h3>Routines</h3>
       <div id="x-routines"><p class="sheet-hint">Loading…</p></div>
       <div class="cc-row">
@@ -333,6 +355,7 @@
   <script src="camera.js"></script>
   <script src="msg-actions.js"></script>
   <script src="extras.js"></script>
+  <script src="send.js"></script>
   <script src="hud-reactor.js"></script>
   <script src="hud.js"></script>
   <script src="design.js"></script>

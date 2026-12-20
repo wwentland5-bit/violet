@@ -1737,3 +1737,24 @@ body.custom-ui-on .app .shell { visibility: hidden; }
 .rt-last.alert { color: var(--accent); }
 .rt-acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .rt-push-setup ol { margin: 6px 0 4px 18px; }
+
+/* Send between devices (Settings → Phone) */
+.tx-drop { border: 1.5px dashed var(--border); border-radius: 14px; padding: 10px; transition: border-color .15s, background .15s; }
+.tx-drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.tx-drop textarea { width: 100%; box-sizing: border-box; background: var(--surface-2, rgba(255,255,255,.06)); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font: inherit; resize: vertical; }
+.tx-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.tx-tip { margin: 0; }
+#tx-inbox { margin-left: auto; }
+
+/* 3D printer card */
+.pr-form { display: grid; gap: 8px; max-width: 520px; margin: 8px 0; }
+.pr-form > label:not(.toggle) { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.pr-form input:not([type=checkbox]) { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--input-bg, var(--panel)); color: var(--text); font: inherit; }
+.pr-live { padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; margin: 8px 0 12px; max-width: 520px; }
+.pr-top { display: flex; gap: 10px; align-items: baseline; }
+.pr-top span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-bar { height: 8px; border-radius: 4px; background: var(--border); margin: 10px 0 8px; overflow: hidden; }
+.pr-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+.pr-live[data-state=FAILED] .pr-bar i { background: #e5484d; }
+.pr-live[data-state=PAUSE] .pr-bar i { background: #f5a524; }
+.pr-meta { font-size: 13px; color: var(--muted); white-space: pre-wrap; }

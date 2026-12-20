@@ -248,6 +248,31 @@ class PhoneServer {
       if (!this.device(req) && !(await this.sameAccount(req))) return this.json(res, 401, { error: 'Not paired.' });
       return this.json(res, 200, this.progress ? this.progress.snapshot() : { active: false, last: null });   // newest task, phone or computer
     }
+    // ----- 3D printer status (read only) -----
+    if (p === '/api/printer' && req.method === 'GET') {
+      if (!this.device(req) && !(await this.sameAccount(req))) return this.json(res, 401, { error: 'Not paired.' });
+      return this.json(res, 200, this.printerApi ? this.printerApi() : { setup: false });
+    }
+    // ----- Send between devices (paired phones) -----
+    if (p.startsWith('/api/send/') || p.startsWith('/api/outbox')) {
+      if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
+      if (!this.transferApi) return this.json(res, 404, { error: 'Update Violet on the computer to use this.' });
+      const T = this.transferApi;
+      try {
+        if (p === '/api/send/text' && req.method === 'POST') { const b = await this.readJson(req, 200000); return this.json(res, 200, { ok: true, item: T.text(b.text) }); }
+        if (p === '/api/send/file' && req.method === 'POST') { const item = await T.file(req, url.searchParams.get('name') || 'file'); return this.json(res, 200, { ok: true, name: item.name, size: item.size }); }
+        if (p === '/api/outbox' && req.method === 'GET') return this.json(res, 200, { items: T.outbox() });
+        if (p === '/api/outbox/got' && req.method === 'POST') { const b = await this.readJson(req, 2000); return this.json(res, 200, { ok: T.got(String(b.id || '')) }); }
+        if (p === '/api/outbox/file' && req.method === 'GET') {
+          const it = T.outFile(String(url.searchParams.get('id') || ''));
+          if (!it) return this.json(res, 404, { error: 'That file is gone.' });
+          res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': it.size, 'Content-Disposition': `attachment; filename="${it.name.replace(/"/g, '')}"`, 'Cache-Control': 'no-store' });
+          return fs.createReadStream(it.path).pipe(res);
+        }
+      } catch (err) { return this.json(res, 400, { error: err.message }); }
+      return this.json(res, 404, { error: 'Not found' });
+    }
+
     if (p === '/api/chat/stop' && req.method === 'POST') {
       if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
       return this.json(res, 200, { ok: true, stopped: this.stopChat ? this.stopChat() : false });

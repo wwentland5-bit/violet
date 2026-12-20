@@ -109,7 +109,7 @@
     const speakingNow = !player.paused || ('speechSynthesis' in window && speechSynthesis.speaking);
     return { state: rec ? 'listening' : busy ? 'thinking' : speakingNow ? 'speaking' : 'idle', level: rec ? micLevel : 0, talkMode };
   }
-  window.VioletApp = { api, show: (w) => show(w), native, reload, confirmIdentity, liveState, frameProvider: null,
+  window.VioletApp = { api, show: (w) => show(w), native, reload, confirmIdentity, liveState, frameProvider: null, authToken: () => token,
     toggleTalk: () => (talkMode ? (rec ? stopListening(true) : talkNext()) : startTalk()), endTalk: () => endTalk(),
     sendText: (t, o) => send(String(t || ''), o || {}), speak: (t) => { unlockAudio(); speakText(String(t || '')); }, onReply: (fn) => { replyHooks.push(fn); }, isBusy: () => busy,
     // Notes made in Offline Violet (iPhone app) → the computer's memory. Resolves with how many were added.

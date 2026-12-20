@@ -643,6 +643,37 @@
         <div class="pair-code" id="phone-pair-code" hidden></div>
         <div class="phone-devices" id="phone-devices"></div>
 
+        <h3>Send between my phone and this computer</h3>
+        <p class="hint">From your phone: Control center → Send to computer (text goes to this computer's clipboard, files go to Downloads/Violet). From here: type, paste or drop files below, and your phone picks them up.</p>
+        <div class="tx-drop" id="tx-drop" tabindex="0">
+          <textarea id="tx-text" rows="2" placeholder="Type or paste something to send to your phone…"></textarea>
+          <div class="tx-row">
+            <button class="btn small" id="tx-send">Send text</button>
+            <button class="btn ghost small" id="tx-files">Choose files…</button>
+            <span class="hint tx-tip">or drop files here</span>
+            <button class="btn ghost small" id="tx-inbox">Open Downloads/Violet</button>
+          </div>
+        </div>
+        <div id="tx-list"></div>
+
+        <h3>3D printer</h3>
+        <p class="hint">Watch a Bambu Lab printer (P1S, P1P, A1, X1) over your home network: progress, time left, layer, temperatures, and a heads-up when a print finishes, fails or pauses (here, on your phone, and in chat: "how's my print?"). Violet only watches; it never controls the printer.</p>
+        <div class="pr-live" id="pr-live" hidden>
+          <div class="pr-top"><b id="pr-state">—</b><span id="pr-job"></span></div>
+          <div class="pr-bar"><i id="pr-bar"></i></div>
+          <div class="pr-meta" id="pr-meta"></div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="pr-on"><span>Watch my printer</span></label>
+        <div class="pr-form" id="pr-form">
+          <label>Name <input id="pr-name" placeholder="P1S"></label>
+          <label>IP address <input id="pr-host" placeholder="192.168.1.50" autocomplete="off"></label>
+          <label>Serial number <input id="pr-serial" placeholder="01P00A…" autocomplete="off"></label>
+          <label>Access Code <input id="pr-code" type="password" autocomplete="off" placeholder="8 characters"></label>
+          <label class="toggle"><input type="checkbox" id="pr-alerts"><span>Tell me when a print finishes, fails or pauses</span></label>
+          <div class="tx-row"><button class="btn small" id="pr-save">Save and connect</button><span class="hint" id="pr-msg"></span></div>
+          <p class="hint">Find all three on the printer's screen: Settings → WLAN (IP and Access Code) and Settings → Device (serial). Newer firmware also needs <b>LAN Only Mode</b> and <b>Developer Mode</b> turned on there. Heads-up: that turns off Bambu Cloud, so Bambu Handy and cloud printing stop working; Bambu Studio and Orca still print over your network.</p>
+        </div>
+
         <h3>Ad block for my devices</h3>
         <label class="toggle"><input type="checkbox" id="set-adblock"><span>Block ads and trackers on my phone and other devices (Violet answers their DNS over Tailscale, like a Pi-hole)</span></label>
         <p class="hint" id="ab-status">Off.</p>
@@ -943,6 +974,8 @@
   <script src="adblock.js"></script>
   <script src="progress.js"></script>
   <script src="routines.js"></script>
+  <script src="transfer.js"></script>
+  <script src="printer.js"></script>
   <script src="health.js"></script>
 </body>
 </html>

@@ -470,3 +470,18 @@ body.not-connected:not(.native-offline) .nc-banner { display: flex; }
 .x-mem-add { display: flex; gap: 8px; margin: 6px 0; }
 .x-mem-add input { flex: 1; padding: 10px 14px; border-radius: 20px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 15px var(--font); }
 .x-mem-add button { border: 0; border-radius: 20px; padding: 0 16px; background: var(--accent); color: #12081f; font-weight: 700; }
+
+/* Send between devices */
+.sx-file { display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.sx-progress { position: relative; height: 26px; border-radius: 13px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; margin: 6px 0; }
+.sx-progress i { position: absolute; inset: 0 auto 0 0; width: 0; background: color-mix(in srgb, var(--accent) 45%, transparent); transition: width .2s; }
+.sx-progress span { position: relative; display: block; padding: 4px 12px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sx-banner { position: fixed; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 64px); z-index: 55; padding: 12px 16px; border-radius: 16px; border: 1px solid var(--accent); background: var(--surface-2); color: var(--text); font: 600 14px var(--font); text-align: left; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+.sx-banner[hidden] { display: none; }
+
+/* 3D printer */
+.pp-card { padding: 12px 14px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface-2); margin-bottom: 8px; }
+.pp-top { display: flex; gap: 8px; align-items: baseline; }
+.pp-top span { color: var(--muted, #999); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-card[data-state=FAILED] .pp-bar i { background: color-mix(in srgb, #e5484d 60%, transparent); }
+.pp-card[data-state=PAUSE] .pp-bar i { background: color-mix(in srgb, #f5a524 60%, transparent); }

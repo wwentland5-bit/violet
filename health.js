@@ -126,6 +126,9 @@ async function runHealthCheck(d) {
     if (ab && ab.on) add('Power', 'Ad block', ab.running ? (ab.paused ? 'warn' : 'ok') : 'fail',
       ab.running ? (ab.paused ? 'Paused for now.' : `Blocking for your devices on ${ab.listening.join(', ')}. ${ab.today.blocked} of ${ab.today.queries} lookups blocked today.`)
         : `Not running: ${ab.error || 'unknown problem'}`, ab.running ? null : { id: 'open-phone', label: 'Open ad block settings' });
+    const pr = d.printer ? d.printer() : null;
+    if (pr && pr.on) add('Power', '3D printer', pr.connected ? 'ok' : 'fail',
+      pr.connected ? `${pr.name}: ${pr.stateText}${pr.printing ? ` ${pr.percent}%, ${pr.minutesLeft} min left` : ''}.` : `${pr.name} not connected: ${pr.error || 'trying…'}`, pr.connected ? null : { id: 'open-phone', label: 'Open printer settings' });
     if (s.serverMode) add('Power', 'Server mode', 'ok', 'On: starts with the computer and stays awake. Make sure it signs in by itself.');
     const st = await d.stats.read();
     if (st.disk) add('Power', 'Free disk space', st.disk.freeGB < 10 ? 'fail' : st.disk.freeGB < 30 ? 'warn' : 'ok', `${Math.round(st.disk.freeGB)} GB free of ${Math.round(st.disk.totalGB)} GB.`);

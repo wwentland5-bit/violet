@@ -233,6 +233,8 @@ const DEFAULT_SETTINGS = {
   backupDir: '',                  // empty = Documents/Violet Backups
   backupLock: false,              // lock backups with a passcode (made by Violet, shown once)
   backupPasscodeEnc: '',          // that passcode, encrypted by the OS (safeStorage); never sent anywhere
+  printer: { on: false, name: 'P1S', host: '', serial: '', codeEnc: '' },   // Bambu printer (Access Code encrypted like the backup passcode)
+  printerAlerts: true,            // tell me when a print finishes, fails or pauses
   lastBackup: null,
   fleetAllow: true,               // my other computers (same Tailscale account) may control this one
   knownComputers: {},             // other Violet computers seen on Tailscale (for wake + "restart the server")
@@ -300,6 +302,29 @@ let dashboard = null;
 let reminders = null;
 const { Routines, routinePrompt, ntfyPush, parseSchedule } = require('./routines');
 const docker = require('./docker');
+const { Transfer } = require('./transfer');
+let transfer = null;
+/** Phone sent something: copy text to the clipboard / tell where the file went */
+function onPhoneSent(item) {
+  const icon = path.join(__dirname, 'assets', 'icon.png');
+  try {
+    if (item.kind === 'file') {
+      const n = new Notification({ title: 'From your phone', body: `${item.name} saved in Downloads/Violet. Click to show it.`, icon });
+      n.on('click', () => shell.showItemInFolder(item.path)); n.show();
+    } else {
+      clipboard.writeText(item.text);
+      const n = new Notification({ title: item.kind === 'link' ? 'Link from your phone (copied)' : 'Copied from your phone', body: item.text.slice(0, 200) + (item.kind === 'link' ? '\nClick to open it.' : ''), icon });
+      if (item.kind === 'link') n.on('click', () => shell.openExternal(item.text));
+      n.show();
+    }
+  } catch { /* notifications off */ }
+  send('transfer:changed');
+}
+/** Computer queued something for the phone: nudge the phone through ntfy if it's set up */
+function onSentToPhone(item) {
+  if (settings.ntfyTopic) ntfyPush(settings.ntfyServer, settings.ntfyTopic, 'From your PC', item.kind === 'file' ? `${item.name}: open Violet to save it` : item.text.slice(0, 300), { tags: ['inbox_tray'] }).catch(() => {});
+  send('transfer:changed');
+}
 const { Cards, CARD_PROMPT } = require('./cards');
 let cardBook = null;   // card scanner collection
 let routines = null, routineBridge = null, routineQueue = Promise.resolve();
@@ -327,6 +352,54 @@ function readPasscode() {
   } catch { }
   return null;
 }
+// Small secrets (printer Access Code) are kept encrypted the same way
+function sealSecret(v) {
+  if (!v) return '';
+  return safeStorage.isEncryptionAvailable() ? 'os:' + safeStorage.encryptString(v).toString('base64') : 'plain:' + Buffer.from(v).toString('base64');
+}
+function openSecret(v) {
+  try {
+    if (String(v).startsWith('os:')) return safeStorage.decryptString(Buffer.from(v.slice(3), 'base64'));
+    if (String(v).startsWith('plain:')) return Buffer.from(v.slice(6), 'base64').toString();
+  } catch { }
+  return '';
+}
+
+// ============================================================
+// 3D printer (Bambu P1S etc., local network, status only)
+// ============================================================
+const { BambuPrinter, summary: printerSummary } = require('./printer');
+let printer = null;
+function printerStatus() {
+  const cfg = settings.printer || {};
+  if (!cfg.on) return { setup: false, on: false, name: cfg.name || 'P1S', host: cfg.host || '', serial: cfg.serial || '', hasCode: !!cfg.codeEnc };
+  return { setup: true, on: true, host: cfg.host, serial: cfg.serial, hasCode: !!cfg.codeEnc, ...(printer ? printer.status() : { name: cfg.name, connected: false, stateText: 'Starting…' }) };
+}
+function printerAlert(title, message, level) {
+  if (!settings.printerAlerts) return;
+  try { if (Notification.isSupported()) new Notification({ title, body: message, silent: false }).show(); } catch { }
+  if (settings.ntfyTopic) ntfyPush(settings.ntfyServer, settings.ntfyTopic, title, message, { priority: level === 'alert' ? 5 : 3, tags: [level === 'alert' ? 'warning' : 'white_check_mark', 'printer'] }).catch(() => { });
+}
+function startPrinter() {
+  if (printer) { printer.stop(); printer.removeAllListeners(); printer = null; }
+  const cfg = settings.printer || {};
+  const code = openSecret(cfg.codeEnc);
+  if (!cfg.on || !cfg.host || !cfg.serial || !code) { send('printer:changed', printerStatus()); return; }
+  printer = new BambuPrinter({ host: cfg.host, serial: cfg.serial, code, name: cfg.name || 'P1S' });
+  let lastSent = 0;
+  printer.on('change', () => { if (Date.now() - lastSent > 1500) { lastSent = Date.now(); send('printer:changed', printerStatus()); } });
+  printer.on('transition', ({ from, to, status: st }) => {
+    send('printer:changed', printerStatus());
+    const job = st.job ? `"${st.job}"` : 'Your print';
+    if (to === 'FINISH') printerAlert(`${st.name}: print finished`, `${job} is done. ✅`, 'good');
+    else if (to === 'FAILED') printerAlert(`${st.name}: print failed`, `${job} stopped at ${st.percent}% (layer ${st.layer}/${st.layers}).`, 'alert');
+    else if (to === 'PAUSE') printerAlert(`${st.name}: print paused`, `${job} paused at ${st.percent}%. It may need you (filament out, or a problem).`, 'alert');
+    else if (to === 'RUNNING' && from !== 'PAUSE') printerAlert(`${st.name}: print started`, `${job}: about ${st.minutesLeft} min.`, 'good');
+  });
+  printer.on('problem', (st) => { if (st.state !== 'FAILED') printerAlert(`${st.name} needs attention`, `Printer error code ${st.errorCode.toString(16).toUpperCase()}. Check the printer screen.`, 'alert'); });
+  printer.start();
+}
+
 let whatsNew = null;   // {version, notes} shown once after an update
 let embedsReady = false;
 let boundsTimer = null;
@@ -368,6 +441,7 @@ function buildInstructions(deep) {
   const comps = computersBlock();
   if (comps) text += '\n\n' + comps;
   text += '\n\n' + PROGRESS_PROMPT + '\n\n' + SUGGEST_PROMPT + '\n\n' + ROUTINE_PROMPT;
+  if (settings.printer && settings.printer.on) text += '\n\n' + printerSummary(printerStatus()) + ' (Live status of Wyatt\'s 3D printer: use it if asked about the print. Violet can only watch it, not control it.)';
   if (deep) text += DEEP_INSTRUCTIONS;
   return text;
 }
@@ -832,6 +906,15 @@ function buildTrayMenu() {
     ...(screenShare && screenShare.active ? [{ label: 'Disconnect phone (Ctrl+Alt+End)', click: kickPhoneScreen }, { type: 'separator' }] : []),
     ...(updater && updater.status().state === 'ready'
       ? [{ label: `Restart & update to ${updater.status().version}`, click: () => updater.install(false) }, { type: 'separator' }] : []),
+    { label: 'Send clipboard to phone', click: () => {
+      try {
+        const img = clipboard.readImage();
+        if (!clipboard.readText() && img && !img.isEmpty()) {
+          const f = path.join(app.getPath('temp'), `clipboard-${Date.now()}.png`); fs.writeFileSync(f, img.toPNG()); transfer.sendFile(f);
+        } else transfer.sendText(clipboard.readText());
+        new Notification({ title: 'Sent to your phone', body: 'Open Violet on your phone to get it.' }).show();
+      } catch (err) { new Notification({ title: 'Couldn\'t send', body: err.message }).show(); }
+    } },
     { label: `Show Violet   (${settings.hotkey})`, click: showWindow },
     { label: 'Open browser', click: () => browser.open() },
     { label: 'Open code editor', click: () => ide.open() },
@@ -1749,6 +1832,22 @@ function setupIpc() {
   });
   ipcMain.handle('reminders:remove', (_e, id) => { reminders.remove(id); return true; });
   const rtSafe = (fn) => async (...a) => { try { return { ok: true, ...(await fn(...a)) }; } catch (err) { return { ok: false, error: err.message }; } };
+  ipcMain.handle('printer:status', () => ({ ...printerStatus(), alerts: settings.printerAlerts }));
+  ipcMain.handle('printer:save', (_e, cfg) => {
+    const old = settings.printer || {};
+    const next = {
+      on: !!cfg.on, name: String(cfg.name || 'P1S').slice(0, 40),
+      host: String(cfg.host || '').trim().slice(0, 100), serial: String(cfg.serial || '').trim().toUpperCase().slice(0, 40),
+      codeEnc: cfg.code ? sealSecret(String(cfg.code).trim()) : old.codeEnc || ''
+    };
+    if (next.on && (!next.host || !next.serial || !next.codeEnc)) return { error: 'Fill in the IP address, serial number and Access Code.' };
+    settings.printer = next;
+    if (typeof cfg.alerts === 'boolean') settings.printerAlerts = cfg.alerts;
+    saveSettings();
+    startPrinter();
+    return printerStatus();
+  });
+  ipcMain.handle('printer:refresh', () => { if (printer) printer.pushall(); return printerStatus(); });
   ipcMain.handle('routines:list', () => ({ items: routines ? routines.list() : [], ntfyTopic: settings.ntfyTopic || '', ntfyServer: settings.ntfyServer || 'https://ntfy.sh' }));
   ipcMain.handle('routines:add', rtSafe((_e, p) => ({ routine: routines.add(p || {}) })));
   ipcMain.handle('routines:update', rtSafe((_e, id, patch) => ({ routine: routines.update(id, patch || {}) })));
@@ -1966,6 +2065,16 @@ function setupIpc() {
   const health = require('./health');
   let lastHealth = null;
   ipcMain.handle('progress:get', () => progress.snapshot());
+  const tSafe = (fn) => async (...a) => { try { return { ok: true, ...(await fn(...a)) }; } catch (err) { return { ok: false, error: err.message }; } };
+  ipcMain.handle('transfer:list', () => ({ outbox: transfer ? transfer.outbox() : [], received: transfer ? transfer.received() : [] }));
+  ipcMain.handle('transfer:send-text', tSafe((_e, t) => ({ item: transfer.sendText(t) })));
+  ipcMain.handle('transfer:send-paths', tSafe((_e, paths) => ({ items: (paths || []).slice(0, 20).map(p => transfer.sendFile(String(p))) })));
+  ipcMain.handle('transfer:pick-files', tSafe(async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Send to your phone', properties: ['openFile', 'multiSelections'] });
+    return { items: r.canceled ? [] : r.filePaths.slice(0, 20).map(p => transfer.sendFile(p)) };
+  }));
+  ipcMain.handle('transfer:remove', tSafe((_e, id) => { transfer.removeOut(String(id)); return {}; }));
+  ipcMain.handle('transfer:open-inbox', () => { const d = path.join(app.getPath('downloads'), 'Violet'); fs.mkdirSync(d, { recursive: true }); shell.openPath(d); return true; });
   ipcMain.handle('adblock:status', () => (adblock ? adblock.status() : null));
   ipcMain.handle('adblock:set', (_e, on) => setAdblock(on));
   ipcMain.handle('adblock:change', async (_e, p) => { try { return { ok: true, ...(await adblock.change(p || {})) }; } catch (err) { return { ok: false, error: err.message }; } });
@@ -1979,7 +2088,7 @@ function setupIpc() {
       runTailscale, phonePort: () => (phone && phone.port) || 0,
       voiceStatus: () => voice.status(), input, stats: statsMod,
       fleetList: async () => { try { return await fleet.list(); } catch { return []; } },
-      wakeInfo, systemPreferences, adblock: () => (adblock ? adblock.status() : null), recentErrors: () => recentErrors
+      wakeInfo, systemPreferences, adblock: () => (adblock ? adblock.status() : null), printer: () => printerStatus(), recentErrors: () => recentErrors
     });
     return lastHealth;
   });
@@ -2199,6 +2308,14 @@ if (!app.requestSingleInstanceLock()) {
     adblockSetup();
     phone = new PhoneServer({
       progress,
+      printerApi: () => printerStatus(),
+      transferApi: {
+        text: (t) => transfer.receiveText(t),
+        file: (req, name) => transfer.receiveFile(req, name),
+        outbox: () => transfer.outbox(),
+        outFile: (id) => transfer.outboxFile(id),
+        got: (id) => transfer.markGot(id)
+      },
       dockerApi: {
         list: async () => {
           const st = await statsMod.read().catch(() => null);
@@ -2284,6 +2401,8 @@ if (!app.requestSingleInstanceLock()) {
       onEvent: (e) => send('phone:event', e)
     });
     startRemoteServers(); // phone app + call webhooks, if you turned them on
+    startPrinter();
+    transfer = new Transfer({ inboxDir: path.join(app.getPath('downloads'), 'Violet'), stateFile: path.join(USER_DIR, 'transfer.json'), onReceived: onPhoneSent, onOutbox: onSentToPhone });
     cardBook = new Cards({ file: path.join(USER_DIR, 'cards.json'), csvFile: path.join(app.getPath('documents'), 'Violet', 'Card collection.csv') });
     routines = new Routines({ file: path.join(USER_DIR, 'routines.json'), runAI: runRoutineAI, notify: routineNotify, onChange: (list) => send('routines:changed', list) });
     routines.start();

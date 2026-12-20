@@ -31,6 +31,22 @@ contextBridge.exposeInMainWorld('violet', {
     guide: (description, opts) => ipcRenderer.invoke('design:guide', description, opts),
     parse: (text) => ipcRenderer.invoke('design:parse', text)
   },
+  transfer: {
+    list: () => ipcRenderer.invoke('transfer:list'),
+    sendText: (t) => ipcRenderer.invoke('transfer:send-text', t),
+    sendPaths: (p) => ipcRenderer.invoke('transfer:send-paths', p),
+    pickFiles: () => ipcRenderer.invoke('transfer:pick-files'),
+    remove: (id) => ipcRenderer.invoke('transfer:remove', id),
+    openInbox: () => ipcRenderer.invoke('transfer:open-inbox'),
+    pathFor: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
+    onChange: (cb) => ipcRenderer.on('transfer:changed', () => cb())
+  },
+  printer: {
+    status: () => ipcRenderer.invoke('printer:status'),
+    save: (cfg) => ipcRenderer.invoke('printer:save', cfg),
+    refresh: () => ipcRenderer.invoke('printer:refresh'),
+    onChange: (cb) => ipcRenderer.on('printer:changed', (_e, s) => cb(s))
+  },
   routines: {
     list: () => ipcRenderer.invoke('routines:list'),
     add: (p) => ipcRenderer.invoke('routines:add', p),
