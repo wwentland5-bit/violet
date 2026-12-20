@@ -404,6 +404,44 @@
         </label>
         <p class="hint">Click the box, then press a combo like Ctrl+Alt+V.</p>
 
+        <h3>Routines</h3>
+        <p class="hint">Things Violet does on its own: a morning summary, price watches, "tell me if my server goes down". You can also just ask: "every morning at 7, tell me the weather".</p>
+        <label class="toggle"><input type="checkbox" id="rt-push"><span>Send routine results to my phone (free ntfy app, works with Violet closed)</span></label>
+        <div class="rt-push-setup" id="rt-push-setup" hidden>
+          <ol class="hint">
+            <li>Install <b>ntfy</b> on your phone (App Store / Play Store).</li>
+            <li>In ntfy tap <b>+</b> and subscribe to this topic: <code id="rt-topic">…</code> <button class="btn ghost small" id="rt-copy">Copy</button></li>
+            <li><button class="btn small" id="rt-test">Send a test</button> and check your phone.</li>
+          </ol>
+          <p class="hint">The topic name is your private address: anyone who knows it could read these messages, so don't share it.</p>
+        </div>
+        <div class="rt-templates">
+          <button class="btn small" data-rt="brief">+ Morning summary</button>
+          <button class="btn small" data-rt="price">+ Price watch</button>
+          <button class="btn small" data-rt="site">+ Website / server watch</button>
+          <button class="btn ghost small" data-rt="custom">+ Custom</button>
+        </div>
+        <form class="rt-form" id="rt-form" hidden>
+          <input type="text" id="rt-name" placeholder="Name" maxlength="60" required>
+          <textarea id="rt-prompt" rows="3" placeholder="What should Violet do each time?"></textarea>
+          <input type="url" id="rt-url" placeholder="https://your-server.example" hidden>
+          <div class="rt-row">
+            <select id="rt-when">
+              <option value="daily 07:00">Every day at 7:00 AM</option>
+              <option value="weekdays 07:30">Weekdays at 7:30 AM</option>
+              <option value="daily 21:00">Every day at 9:00 PM</option>
+              <option value="every 15 minutes">Every 15 minutes</option>
+              <option value="every 1 hours">Every hour</option>
+              <option value="every 3 hours">Every 3 hours</option>
+              <option value="custom">Custom…</option>
+            </select>
+            <input type="text" id="rt-when-custom" placeholder='e.g. "daily 06:45" or "every 30 minutes"' hidden>
+          </div>
+          <label class="toggle"><input type="checkbox" id="rt-alert"><span>Only tell me when it matters (price drops, changes)</span></label>
+          <div class="rt-row"><button class="btn small" type="submit">Save routine</button><button class="btn ghost small" type="button" id="rt-cancel">Cancel</button></div>
+        </form>
+        <div id="rt-list"><p class="hint">No routines yet.</p></div>
+
         <h3>Task progress</h3>
         <label class="field">
           <span>While Violet works</span>
@@ -572,6 +610,7 @@
         <label class="toggle"><input type="checkbox" id="set-phone-enabled"><span>Let my phone talk to Violet</span></label>
         <p class="hint" id="phone-status">Off.</p>
         <label class="toggle"><input type="checkbox" id="set-phone-autopair"><span>Pair my phones automatically (no code when they're on my Tailscale account)</span></label>
+        <label class="toggle"><input type="checkbox" id="set-phone-docker"><span>Let my phone start, stop and restart Docker containers on this computer (asks for Face ID first)</span></label>
         <label class="toggle"><input type="checkbox" id="set-chat-share"><span>Chat follows my phone (copy the phone's Violet chat between my computers, only on my Tailscale account)</span></label>
         <label class="toggle"><input type="checkbox" id="set-fleet-allow"><span>Let my other computers control this one (Wake, restart, "ask the server…", only from my Tailscale account)</span></label>
         <details class="setup-steps">
@@ -903,6 +942,7 @@
   <script src="local-share.js"></script>
   <script src="adblock.js"></script>
   <script src="progress.js"></script>
+  <script src="routines.js"></script>
   <script src="health.js"></script>
 </body>
 </html>

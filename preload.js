@@ -31,6 +31,16 @@ contextBridge.exposeInMainWorld('violet', {
     guide: (description, opts) => ipcRenderer.invoke('design:guide', description, opts),
     parse: (text) => ipcRenderer.invoke('design:parse', text)
   },
+  routines: {
+    list: () => ipcRenderer.invoke('routines:list'),
+    add: (p) => ipcRenderer.invoke('routines:add', p),
+    update: (id, patch) => ipcRenderer.invoke('routines:update', id, patch),
+    remove: (id) => ipcRenderer.invoke('routines:remove', id),
+    run: (id) => ipcRenderer.invoke('routines:run', id),
+    push: (on) => ipcRenderer.invoke('routines:push', on),
+    testPush: () => ipcRenderer.invoke('routines:test-push'),
+    onChange: (cb) => ipcRenderer.on('routines:changed', (_e, l) => cb(l))
+  },
   progress: {
     get: () => ipcRenderer.invoke('progress:get'),
     onChange: (cb) => ipcRenderer.on('progress:changed', (_e, p) => cb(p))

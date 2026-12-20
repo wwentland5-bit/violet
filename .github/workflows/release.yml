@@ -79,6 +79,10 @@ jobs:
         run: |
           npm install --no-fund --no-audit
           node .github/startup-smoke.js main.js
+          # "used before it's created" (the 4.31 crash) and names defined nowhere
+          npm install --no-save --no-fund --no-audit acorn acorn-walk
+          node .github/lint-use-before-define.js *.js src/*.js mobile/*.js
+          node .github/lint-undefined-names.js *.js
 
       - name: Create the tag and ONE draft release
         # A release needs a real tag. When run by hand (no tag pushed) the tag is

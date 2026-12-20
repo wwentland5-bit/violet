@@ -1719,3 +1719,21 @@ body.custom-ui-on .app .shell { visibility: hidden; }
 .suggest-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
 .suggest-chip { border: 1px solid var(--border); background: var(--surface-2, rgba(255,255,255,.05)); color: var(--text); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 12.5px; cursor: pointer; }
 .suggest-chip:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Routines (Settings → General) */
+.rt-templates { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.rt-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 10px; }
+.rt-form input[type=text], .rt-form input[type=url], .rt-form textarea, .rt-form select { background: var(--surface-2, rgba(255,255,255,.06)); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; font: inherit; }
+.rt-form [hidden] { display: none !important; }
+.rt-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.rt-row input { flex: 1; min-width: 200px; }
+.rt-card { border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.rt-card.off { opacity: .55; }
+.rt-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.rt-sched, .rt-next { font-size: 12px; color: var(--muted); }
+.rt-next { margin-left: auto; }
+.rt-last { margin: 6px 0; font-size: 13px; }
+.rt-last.bad { color: var(--bad, #ff6b6b); }
+.rt-last.alert { color: var(--accent); }
+.rt-acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.rt-push-setup ol { margin: 6px 0 4px 18px; }

@@ -253,6 +253,47 @@ class PhoneServer {
       return this.json(res, 200, { ok: true, stopped: this.stopChat ? this.stopChat() : false });
     }
 
+    // ----- Server panel: stats + Docker containers (paired phones) -----
+    if (p === '/api/server') {
+      if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
+      if (!this.dockerApi) return this.json(res, 404, { error: 'Update Violet on the computer to use this.' });
+      try {
+        if (req.method === 'GET') return this.json(res, 200, await this.dockerApi.list());
+        if (req.method === 'POST') { const b = await this.readJson(req, 4000); return this.json(res, 200, await this.dockerApi.act(String(b.action || ''), String(b.name || ''))); }
+      } catch (err) { return this.json(res, 400, { error: err.message }); }
+    }
+    // ----- Memory: see, add and delete what Violet remembers (paired phones) -----
+    if (p === '/api/memory') {
+      if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
+      if (!this.memoryApi) return this.json(res, 404, { error: 'Update Violet on the computer to use this.' });
+      if (req.method === 'GET') return this.json(res, 200, { items: this.memoryApi.list() });
+      if (req.method === 'POST') {
+        const b = await this.readJson(req, 4000);
+        if (b.remove) this.memoryApi.remove(b.remove);
+        else if (b.add) { if (!this.memoryApi.add(b.add)) return this.json(res, 400, { error: 'That\'s empty or already remembered.' }); }
+        return this.json(res, 200, { items: this.memoryApi.list() });
+      }
+    }
+    // ----- Card collection (paired phones) -----
+    if (p === '/api/cards') {
+      if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
+      if (!this.cardsApi) return this.json(res, 404, { error: 'Update Violet on the computer to use this.' });
+      if (req.method === 'POST') { const b = await this.readJson(req, 2000); if (b.remove) this.cardsApi.remove(String(b.remove)); }
+      return this.json(res, 200, this.cardsApi.summary());
+    }
+
+    // ----- Routines (paired phones) -----
+    if (p === '/api/routines') {
+      if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
+      if (!this.routinesApi) return this.json(res, 404, { error: 'Update Violet on the computer to use Routines.' });
+      if (req.method === 'GET') return this.json(res, 200, this.routinesApi.list());
+      if (req.method === 'POST') {
+        const body = await this.readJson(req, 20000);
+        try { await this.routinesApi.act(body || {}); return this.json(res, 200, this.routinesApi.list()); }
+        catch (err) { return this.json(res, 400, { error: err.message }); }
+      }
+    }
+
     // ----- Violet Ad Block (paired phones) -----
     if (p === '/api/adblock') {
       if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
@@ -370,14 +411,15 @@ class PhoneServer {
         .filter(i => i && typeof i.dataUrl === 'string' && /^data:image\/jpeg;base64,/.test(i.dataUrl) && i.dataUrl.length < 3_000_000)
         .map(i => ({ dataUrl: i.dataUrl }));
       const camera = !!body.camera;
+      const mode = body.mode === 'card' ? 'card' : '';
       // Stream newline-delimited JSON: {"t":"delta","x":"…"} … {"t":"done", …}
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
       const write = (o) => { try { res.write(JSON.stringify(o) + '\n'); } catch { /* phone left */ } };
       // How far along it is (bar, steps, percent) while the answer comes in
       const off = this.progress ? this.progress.subscribe((pr) => { if (pr.active && pr.source === 'phone') write({ t: 'progress', p: pr }); }) : () => {};   // only this phone task's bar
       let result;
-      try { result = await this.chat(text, (t) => write({ t: 'delta', x: t }), { images, camera }); } finally { off(); }
-      write({ t: 'done', text: result.text || '', error: result.error || null, cards: result.cards || [], suggest: result.suggest || [] });
+      try { result = await this.chat(text, (t) => write({ t: 'delta', x: t }), { images, camera, mode }); } finally { off(); }
+      write({ t: 'done', text: result.text || '', error: result.error || null, cards: result.cards || [], suggest: result.suggest || [], card: result.card || null });
       return res.end();
     }
 

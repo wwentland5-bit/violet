@@ -111,7 +111,7 @@
   }
   window.VioletApp = { api, show: (w) => show(w), native, reload, confirmIdentity, liveState, frameProvider: null,
     toggleTalk: () => (talkMode ? (rec ? stopListening(true) : talkNext()) : startTalk()), endTalk: () => endTalk(),
-    sendText: (t) => send(String(t || '')), speak: (t) => { unlockAudio(); speakText(String(t || '')); }, onReply: (fn) => { replyHooks.push(fn); }, isBusy: () => busy,
+    sendText: (t, o) => send(String(t || ''), o || {}), speak: (t) => { unlockAudio(); speakText(String(t || '')); }, onReply: (fn) => { replyHooks.push(fn); }, isBusy: () => busy,
     // Notes made in Offline Violet (iPhone app) → the computer's memory. Resolves with how many were added.
     syncNotes: async (items) => {
       const res = await api('/api/memory/import', { method: 'POST', json: { items: Array.isArray(items) ? items : [] } });
@@ -196,7 +196,7 @@
   const replyHooks = [];
   const emitReply = (ev) => replyHooks.forEach(f => { try { f(ev); } catch { } });
 
-  async function send(text) {
+  async function send(text, opts = {}) {
     text = text.trim();
     if (!text || busy) return null;
     busy = true;
@@ -216,7 +216,7 @@
     const prog = window.VioletProgress ? window.VioletProgress.begin(bubble, text) : null;   // progress bar under the bubble
     let got = '';
     try {
-      const res = await api('/api/chat', { method: 'POST', json: frame ? { text, images: [{ dataUrl: frame }], camera: true } : { text } });
+      const res = await api('/api/chat', { method: 'POST', json: frame ? { text, images: [{ dataUrl: frame }], camera: true, mode: opts.mode || '' } : { text } });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Violet couldn\'t answer.');
       const reader = res.body.getReader();
       const dec = new TextDecoder();
@@ -250,6 +250,13 @@
       bubble.classList.remove('thinking');
       bubble.innerHTML = format(answer || '(no answer)');
       if (final && final.cards && final.cards.length) final.cards.forEach(renderCall);
+      // Card scanner: it went into the collection
+      if (final && final.card) {
+        const note = document.createElement('div'); note.className = 'card-added';
+        note.textContent = `${final.card.updated ? 'Updated' : 'Added'} in your card collection (${final.card.count} card${final.card.count === 1 ? '' : 's'})`;
+        messages.append(note);
+        emitReply({ type: 'card', card: final.card });
+      }
       // Follow-ups Violet suggested: tap one to send it
       document.querySelectorAll('.suggest-row').forEach((r) => r.remove());
       if (final && Array.isArray(final.suggest) && final.suggest.length) {

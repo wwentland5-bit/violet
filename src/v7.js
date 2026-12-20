@@ -20,6 +20,7 @@
     $('set-server-mode').checked = !!settings.serverMode;
     if ($('set-phone-autopair')) $('set-phone-autopair').checked = settings.phoneAutoPair !== false;
     if ($('set-chat-share')) $('set-chat-share').checked = settings.chatShare !== false;
+    if ($('set-phone-docker')) $('set-phone-docker').checked = !!settings.phoneDocker;
     if ($('set-fleet-allow')) $('set-fleet-allow').checked = settings.fleetAllow !== false;
     if ($('set-backupauto')) $('set-backupauto').checked = settings.backupAuto !== false;
     if ($('set-backupinstallers')) $('set-backupinstallers').checked = !!settings.backupInstallers;
@@ -122,6 +123,10 @@
       setTimeout(refreshPhoneStatus, 400);
     });
     $('btn-phone-newchat').addEventListener('click', async () => { await window.violet.phone.newChat(); toast('Your phone starts a fresh conversation next time.'); });
+    $('set-phone-docker').addEventListener('change', async (e) => {
+      await saveSettings({ phoneDocker: e.target.checked });
+      toast(e.target.checked ? 'Your phone can now manage Docker containers here (after Face ID).' : 'Your phone can only look at containers now.');
+    });
     $('set-chat-share').addEventListener('change', async (e) => {
       await saveSettings({ chatShare: e.target.checked });
       toast(e.target.checked ? 'Your phone\'s Violet chat now follows you between your computers.' : 'This computer keeps its phone chat to itself.');
