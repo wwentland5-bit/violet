@@ -14,6 +14,14 @@
       "tintColor": "#B388FF",
       "versions": [
         {
+          "version": "1.12.0",
+          "date": "2026-12-20T00:44:04Z",
+          "localizedDescription": "Live camera: show Violet what you're looking at and talk about it.",
+          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.12.0/Violet-1.12.0-unsigned.ipa",
+          "size": 755516,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.11.0",
           "date": "2026-12-20T00:02:30Z",
           "localizedDescription": "Widgets show what Violet is working on: a progress ring or bar, with or without words, even when the app is closed. Done \u2713 for a few minutes after.",
@@ -84,14 +92,6 @@
           "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.7.0/Violet-1.7.0-unsigned.ipa",
           "size": 558165,
           "minOSVersion": "16.0"
-        },
-        {
-          "version": "1.6.0",
-          "date": "2026-12-16T05:01:01Z",
-          "localizedDescription": "Phone screens now come from GitHub, so you get the newest screens with every computer, even one on an older Violet. Your computers screen from 1.5.0 included.",
-          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.6.0/Violet-1.6.0-unsigned.ipa",
-          "size": 537267,
-          "minOSVersion": "16.0"
         }
       ],
       "appPermissions": {
@@ -101,11 +101,11 @@
           "NSCameraUsageDescription": "Take a photo to send to Violet."
         }
       },
-      "version": "1.11.0",
-      "versionDate": "2026-12-20T00:02:30Z",
-      "versionDescription": "Widgets show what Violet is working on: a progress ring or bar, with or without words, even when the app is closed. Done \u2713 for a few minutes after.",
-      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.11.0/Violet-1.11.0-unsigned.ipa",
-      "size": 755467
+      "version": "1.12.0",
+      "versionDate": "2026-12-20T00:44:04Z",
+      "versionDescription": "Live camera: show Violet what you're looking at and talk about it.",
+      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.12.0/Violet-1.12.0-unsigned.ipa",
+      "size": 755516
     }
   ],
   "news": [],
