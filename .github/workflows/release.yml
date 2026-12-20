@@ -76,6 +76,7 @@ jobs:
           "
 
       - name: Startup check (Violet must start before anything is released)
+        shell: bash   # *.js file lists + stop at the first failure (the default Windows shell does neither)
         run: |
           npm install --no-fund --no-audit
           node .github/startup-smoke.js main.js
