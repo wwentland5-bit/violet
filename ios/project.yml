@@ -4,6 +4,7 @@ options:
   bundleIdPrefix: com.wentland
   deploymentTarget:
     iOS: "17.0"
+    watchOS: "10.0"
 targets:
   Violet:
     type: application
@@ -27,6 +28,28 @@ targets:
     dependencies:
       - target: VioletWidget
         embed: true
+      - target: VioletWatch
+        embed: true
+  # Apple Watch app (single-target watchOS app, embedded in the iPhone app's Watch folder)
+  VioletWatch:
+    type: application
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: VioletWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wentland.violet.watchkitapp
+        PRODUCT_NAME: Violet
+        MARKETING_VERSION: "1.4.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: VioletWatch/Info.plist
+        TARGETED_DEVICE_FAMILY: "4"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+        SKIP_INSTALL: "YES"
   VioletWidget:
     type: app-extension
     platform: iOS

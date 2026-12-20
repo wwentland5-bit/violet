@@ -535,6 +535,10 @@ final class MainViewController: UIViewController {
             }
         }
         // The PC said who it is: name it in the computer list
+        // The pairing key for this computer (for the Apple Watch app), into the Keychain
+        if let tok = msg["authToken"] as? String, tok.count >= 16, tok.count <= 200, let host = webView.url?.host ?? Store.url?.host {
+            TokenStore.save(tok, host: host)
+        }
         if let info = msg["pcInfo"] as? [String: Any] {
             Store.updateCurrent(name: info["name"] as? String ?? "", os: info["os"] as? String ?? "", version: info["version"] as? String ?? "")
         }

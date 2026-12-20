@@ -51,8 +51,9 @@ jobs:
         working-directory: ios
         run: |
           set -o pipefail
+          # No -sdk here: the embedded Apple Watch app needs the watchOS SDK, Xcode picks it per target
           xcodebuild -project Violet.xcodeproj -scheme Violet -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build | tail -n 60
 
@@ -78,6 +79,11 @@ jobs:
             [ -d "$X" ] && codesign --force --sign - --entitlements ent.plist --timestamp=none "$X" && echo "signed $X"
           done
           ls out/Payload/Violet.app/PlugIns || echo "no widget found (check the build)"
+          # Apple Watch app (ad-hoc too; your signer re-signs it with your own profile)
+          for W in out/Payload/Violet.app/Watch/*.app; do
+            [ -d "$W" ] && codesign --force --sign - --timestamp=none "$W" && echo "signed watch app $W" && plutil -p "$W/Info.plist" | grep -E "CFBundleIdentifier|WKCompanion"
+          done
+          ls out/Payload/Violet.app/Watch || echo "no watch app found (check the build)"
           codesign --force --sign - --entitlements ent.plist --timestamp=none out/Payload/Violet.app
           codesign -dv out/Payload/Violet.app 2>&1 | head -5
           (cd out && zip -qry "../Violet-${{ steps.v.outputs.version }}-unsigned.ipa" Payload)

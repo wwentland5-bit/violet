@@ -614,6 +614,7 @@
       if (seq !== startSeq) return;
       renderHello(data, false);
       setConn(true, 'Connected to your PC');
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.violet && token) native({ authToken: token });   // iPhone app: lets the Apple Watch ask through it
       pullOtherChats();
       (data.calls || []).filter(c => LIVE.includes(c.status) || c.status === 'pending').forEach(renderCall);
       try {

@@ -16,6 +16,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         window.rootViewController = MainViewController()
         window.makeKeyAndVisible()
         self.window = window
+        WatchBridge.shared.start()   // Apple Watch app talks to your computer through here
         return true
     }
 
