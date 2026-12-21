@@ -130,8 +130,47 @@
     x('photos').then(v => { if (!$('mph-status').textContent && v.count) $('mph-status').textContent = `${v.count.toLocaleString()} backed up · last ${ago(v.last)}`; }).catch(() => { });
   }
 
+  // ---------- Missions ----------
+  const t12 = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const openReports = new Set();
+  async function missions(v) {
+    try {
+      v = v || await x('missions');
+      const box = $('mmi-list'); box.textContent = '';
+      const list = v.missions.filter(m => m.state === 'active' || m.endedAt > Date.now() - 86400000).slice(0, 6);
+      if (!list.length) box.append(el('p', 'x-sub', 'Nothing running. Ask Violet to keep an eye on something.'));
+      for (const m of list) {
+        const card = el('div', 'pp-card mmi-card' + (m.state === 'active' ? '' : ' off'));
+        const last = m.notes[m.notes.length - 1];
+        card.append(el('div', 'pp-top', `${m.state !== 'active' ? '✓' : m.lastStatus === 'bad' ? '❗' : m.lastStatus === 'warn' ? '⚠️' : '🎯'} ${m.title}`));
+        card.append(el('div', 'x-sub', m.state === 'active' ? `${m.busy ? 'Checking now…' : 'Next check ' + t12(m.nextCheck)} · every ${m.every} min${m.reportAt ? ' · report ' + t12(m.reportAt) : ''}` : (m.endNote || 'Done')));
+        if (last) card.append(el('div', 'mmi-last', `${t12(last.at)}: ${last.text}`));
+        const rep = m.reports[m.reports.length - 1];
+        if (rep) {
+          const d = el('details'); if (openReports.has(m.id)) d.open = true; d.addEventListener('toggle', () => d.open ? openReports.add(m.id) : openReports.delete(m.id));
+          d.append(el('summary', '', `📋 Report (${t12(rep.at)})`), el('div', 'mmi-report', rep.text.replace(/\*\*/g, '')));
+          card.append(d);
+        }
+        if (m.state === 'active') {
+          const row = el('div', 'cc-row');
+          row.append(soft('Report now', async (b) => { missions(await x('missions', { report: m.id })); b.textContent = 'Writing…'; }), soft('Stop', async () => missions(await x('missions', { stop: m.id }))));
+          card.append(row);
+        }
+        box.append(card);
+      }
+    } catch { }
+  }
+  $('mmi-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      missions(await x('missions', { create: { goal: $('mmi-goal').value, every: Number($('mmi-every').value), report: $('mmi-report').value } }));
+      $('mmi-goal').value = ''; $('mmi-report').value = ''; $('mmi-form').closest('details').open = false; app.native({ haptic: 'success' });
+    } catch (err) { alert(err.message); }
+  });
+  setInterval(() => { if (!document.hidden && !$('cc-panel').closest('[hidden]')) missions(); }, 20000);
+
   // ---------- Refresh when the Control center opens ----------
-  function all() { sec(); home(); recap(false); queue(); games(); deals(); }
+  function all() { missions(); sec(); home(); recap(false); queue(); games(); deals(); }
   const open = $('btn-personalize');
   if (open) open.addEventListener('click', all);
   setTimeout(() => { home(); recap(false); }, 3500);

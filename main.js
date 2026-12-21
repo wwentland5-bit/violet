@@ -1117,7 +1117,7 @@ try { phoneChat = JSON.parse(fs.readFileSync(path.join(USER_DIR, 'phone-chat.jso
 /** Remove Violet's action tags so the phone shows/speaks clean text. */
 function stripTags(t) {
   return String(t || '')
-    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer|violet_progress|violet_suggest|violet_routine|violet_card|violet_find|violet_send|violet_snake|violet_game|violet_mesh|violet_deal|violet_queue|violet_scan)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer|violet_progress|violet_suggest|violet_routine|violet_card|violet_find|violet_send|violet_snake|violet_game|violet_mesh|violet_deal|violet_queue|violet_scan|violet_mission|violet_mission_stop|violet_mission_report)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer|violet_routine|violet_send|violet_snake|violet_game|violet_deal|violet_scan)\b[^>]*\/>/gi, '')
     .replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -1579,6 +1579,24 @@ function runRoutineAI(r) {
       .catch((err) => ({ text: '', error: err.message }));
     progress.finish(pid, !res.error || !!res.text, res.error || '');
     return { text: stripTags(res.text || ''), error: res.error && !res.text ? res.error : null };
+  });
+  routineQueue = job.catch(() => {});
+  return job;
+}
+let missionBlocker = null;   // keeps the computer awake while a mission is running
+/** One mission check or report: reads files (project folder) + web, never runs commands or edits files */
+function runMissionAI({ prompt, folder, label }) {
+  const job = routineQueue.then(async () => {
+    if (!routineBridge) { routineBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-routines.json') }); routineBridge.guardFile = bridge.guardFile; }
+    routineBridge.sessionId = null;
+    const tools = ['Read', 'Glob', 'Grep', ...(settings.allowWebSearch ? ['WebSearch', 'WebFetch'] : [])];
+    const pid = progress.start(label || 'Mission', 'routine');
+    const res = await routineBridge.run({ input: `<violet_instructions>\n${buildInstructions(false)}\n</violet_instructions>\n\n${prompt}`,
+      model: settings.normalModel, allowedTools: tools, addDirs: folder ? [folder] : [], onText: (t) => progress.text(pid, t), onStatus: (s) => progress.step(pid, s) })
+      .catch((err) => ({ text: '', error: err.message }));
+    progress.finish(pid, !!res.text, res.error || '');
+    if (!res.text) throw new Error(res.error || 'no answer');
+    return res.text;
   });
   routineQueue = job.catch(() => {});
   return job;
@@ -2493,6 +2511,19 @@ if (!app.requestSingleInstanceLock()) {
       clipboard, docker, transfer: () => transfer, fleet, reminders: () => reminders, widgets: () => widgets, printerStatus, stats: statsMod,
       runAI: askFromMesh,
       webAI: askWithWeb,
+      missionAI: runMissionAI,
+      keepAwake: (on) => {
+        if (on && (missionBlocker === null || !powerSaveBlocker.isStarted(missionBlocker))) missionBlocker = powerSaveBlocker.start('prevent-app-suspension');
+        else if (!on && missionBlocker !== null) { if (powerSaveBlocker.isStarted(missionBlocker)) powerSaveBlocker.stop(missionBlocker); missionBlocker = null; }
+      },
+      folderOk: (d) => (projects ? projects.folderProblem(d) : null),
+      defaultFolder: () => (projects && projects.root) || '',
+      postReport: (m, rep) => {
+        // The report also lands in the phone chat, so you can ask follow-up questions there
+        phoneChat.messages = [...(phoneChat.messages || []), { role: 'assistant', text: `📋 **${m.title}**: report\n\n${rep.text}`, at: Date.now() }].slice(-60);
+        try { fs.writeFileSync(PHONE_CHAT_FILE(), JSON.stringify(phoneChat)); } catch { /* best effort */ }
+        send('missions:report', { id: m.id, title: m.title, text: rep.text });
+      },
       runRoutine: (id) => routines ? routines.run(id) : Promise.reject(new Error('Routines are still starting.')),
       getSecret: (k) => openSecret((settings.secrets || {})[k] || ''),
       setSecret: (k, v) => { settings.secrets = { ...(settings.secrets || {}) }; if (v) settings.secrets[k] = sealSecret(v); else delete settings.secrets[k]; saveSettings(); },

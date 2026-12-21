@@ -27,6 +27,7 @@ const { GameTime } = require('./gametime');
 const { Deals } = require('./deals');
 const { PhotoBackup } = require('./photos');
 const { buildRecap, RECAP_RE } = require('./recap');
+const { Missions } = require('./missions');
 
 /** GET JSON from another of my computers (Tailscale identity proves it's mine) */
 function peerGet(host, p, timeout = 8000) {
@@ -59,7 +60,10 @@ const TOOLS_PROMPT =
   'To send a Meshtastic mesh message, use <violet_mesh to="node name or everyone">text under 200 characters</violet_mesh>. ' +
   'To watch for a deal, use <violet_deal query="item and specs" max="price in USD"/> (it only alerts, never buys). ' +
   'To add a 3D model to their print queue, use <violet_queue>a few words of the file name</violet_queue>. ' +
-  'To check a file for viruses, use <violet_scan path="full path"/>; for a quick scan of the whole computer, <violet_scan quick="1"/>.';
+  'To check a file for viruses, use <violet_scan path="full path"/>; for a quick scan of the whole computer, <violet_scan quick="1"/>. ' +
+  'MISSIONS: when the user asks you to keep checking on something over time ("check my project every 30 min and give me a report at 6", "watch my print until it\'s done", "keep an eye on the server tonight"), start a background mission with ' +
+  '<violet_mission title="short name" every="minutes between checks (10-1440, default 30)" report="report time like 18:00, or empty" daily="yes if the report should repeat every day" until="end time like 22:00 or +120 for minutes from now, or empty" folder="full folder path, or empty for their open project">the goal in their words, with what to look for</violet_mission>, ' +
+  'then tell them in one sentence what you\'ll check, how often, and when the report comes. To stop one: <violet_mission_stop>words from its name</violet_mission_stop>. For a report right now: <violet_mission_report>words from its name</violet_mission_report>.';
 
 class Labs {
   /** ctx: {reveal(path), pickFolder(), userDir, documentsDir, getSettings, saveSettings, send, notify(title, msg, level), clipboard, docker, transfer(), fleet, reminders(), widgets(), printerStatus(), stats, runAI(text, from)} */
@@ -83,6 +87,10 @@ class Labs {
     this.photos = new PhotoBackup({ file: f('photos.json'), getDir: () => ctx.getSettings().photoBackupDir || path.join(ctx.picturesDir, 'Violet Phone Backup') });
     this.home = new Presence({ file: f('presence.json'), getSettings: ctx.getSettings, net: this.net, notify, onChange: () => ctx.send('home:changed', this.home.view()),
       actions: { brief: () => this.brief(), wake: (host) => ctx.fleet.wakeHost(host), startGame: (id) => this.games.startServer(id), stopGame: (id) => this.games.stopServer(id), games: () => this.games.view(), routine: (id) => ctx.runRoutine(id) } });
+    this.missions = new Missions({ file: f('missions.json'), run: (o) => ctx.missionAI(o), folderOk: ctx.folderOk, defaultFolder: ctx.defaultFolder,
+      notify: (t, m, l) => notify('🎯 ' + t, m, l),
+      onReport: (m, rep) => { notify(`📋 Report: ${m.title}`, rep.text.split('\n').find(l => l.trim()) || 'Your report is ready.', 'info'); ctx.postReport(m, rep); },
+      onChange: (v) => { ctx.send('missions:changed', v); ctx.keepAwake(this.missions.active().length > 0); } });
     this.stateFile = f('labs-state.json');
     this.state = { storage: {}, lastRecap: '' };
     try { Object.assign(this.state, JSON.parse(fs.readFileSync(this.stateFile, 'utf8'))); } catch { }
@@ -90,12 +98,13 @@ class Labs {
   saveState() { try { fs.writeFileSync(this.stateFile, JSON.stringify(this.state)); } catch { } }
   start() {
     this.finder.start(); this.snake.start(); this.games.start(); this.net.start(); this.mesh.start(); this.clips.start();
-    this.security.start(); this.health.start(); this.gametime.start(); this.deals.start(); this.home.start();
+    this.security.start(); this.health.start(); this.gametime.start(); this.deals.start(); this.home.start(); this.missions.start();
+    this.ctx.keepAwake(this.missions.active().length > 0);
     this.briefTimer = setInterval(() => this.briefSchedule(), 60000);
     this.lineTimer = setInterval(() => this.refreshLine(), 10 * 60000);
     setTimeout(() => this.refreshLine(), 45000);
   }
-  stop() { this.finder.stop(); this.snake.stop(); this.games.stopAll(); this.net.stop(); this.mesh.stop(); this.clips.stop(); this.security.stop(); this.health.stop(); this.gametime.stop(); this.deals.stop(); this.home.stop(); clearInterval(this.briefTimer); clearInterval(this.lineTimer); }
+  stop() { this.finder.stop(); this.snake.stop(); this.games.stopAll(); this.net.stop(); this.mesh.stop(); this.clips.stop(); this.security.stop(); this.health.stop(); this.gametime.stop(); this.deals.stop(); this.home.stop(); this.missions.stop(); clearInterval(this.briefTimer); clearInterval(this.lineTimer); }
 
   onPrinterTransition(from, to, st) { this.prints.onTransition(from, to, st); this.ctx.send('prints:changed', this.printsView()); }
   printsView() { return { stats: this.prints.stats(), recent: this.prints.recent(30), current: this.prints.current }; }
@@ -161,6 +170,7 @@ class Labs {
         const hl = this.health.view();
         if (hl.problems && hl.problems.length) out.push({ key: 'health', icon: '🩺', title: 'PC health', text: hl.problems.join('; '), level: 'alert' });
         const fz = this.gametime.view().frozen; if (fz.length) out.push({ key: 'frozen', icon: '🧊', title: 'Frozen game', text: fz.map(x => x.game).join(', ') + ' stopped responding.', level: 'alert' });
+        const ms = this.missions.active(); if (ms.length) out.push({ key: 'missions', icon: '🎯', title: 'Missions', text: ms.map(m => `${m.title}${m.notes.length ? ': ' + m.notes[m.notes.length - 1].text : ''}`).join(' · '), level: ms.some(m => m.lastStatus === 'bad') ? 'alert' : 'info' });
         const q = this.models.queue(); if (q.length) out.push({ key: 'queue', icon: '📐', title: 'Print next', text: q.slice(0, 3).map(i => i.name).join(', ') + (q.length > 3 ? ` (+${q.length - 3})` : '') });
         const deals = this.deals.view().watches.filter(w => w.found.some(f => f.seen > Date.now() - 86400000 && f.price + f.shipping <= w.target));
         if (deals.length) out.push({ key: 'deals', icon: '🏷️', title: 'Deals', text: deals.map(w => `${w.query} under $${w.target}`).join(', '), level: 'alert' });
@@ -212,7 +222,7 @@ class Labs {
     const sn = this.snake.line(); if (sn) lines.push(`Snake (${this.snake.data.species}): ${sn}`);
     const g = this.games.line(); if (g) lines.push('Game servers: ' + g);
     const n = this.net.line(); if (n) lines.push('Home network: ' + n);
-    for (const l of [this.security.line(), this.health.line(), this.gametime.line(), this.deals.line(), this.models.line()]) if (l) lines.push(l);
+    for (const l of [this.missions.line(), this.security.line(), this.health.line(), this.gametime.line(), this.deals.line(), this.models.line()]) if (l) lines.push(l);
     if (this.home.cfg().on) lines.push(`Home/away: Wyatt is ${this.home.data.state === 'home' ? 'home' : this.home.data.state === 'away' ? 'away from home' : 'unknown'} right now.`);
     const st = this.prints.stats(); if (st.total) lines.push(`Print log: ${st.total} prints, ${st.successRate}% succeed, ${st.hoursThisMonth} h printed this month.`);
     if (this.mesh.cfg().on) lines.push(`Meshtastic: ${this.mesh.connected ? 'connected' : 'not connected'}; nodes: ${this.mesh.view().nodes.slice(0, 12).map(x => x.longName || x.shortName).join(', ')}.`);
@@ -251,6 +261,21 @@ class Labs {
         else if (action === 'restart') await this.games.restartServer(s.id); else if (action === 'backup') await this.games.backup(s.id); else throw new Error('unknown action');
         lines.push(`🎮 ${s.name}: ${({ start: 'starting', stop: 'stopping (saving the world first)', restart: 'restarting', backup: 'backed up' })[action]}.`);
       } catch (e) { lines.push(`🎮 ${s.name}: ${e.message}`); }
+    }
+    for (const m of t.matchAll(/<violet_mission\b([^>]*)>([\s\S]*?)<\/violet_mission>/gi)) {
+      try {
+        const ms = this.missions.create({ goal: m[2].trim(), title: attr(m[1], 'title'), every: attr(m[1], 'every'), report: attr(m[1], 'report'), daily: /^(yes|true|1)$/i.test(attr(m[1], 'daily')), until: attr(m[1], 'until'), folder: attr(m[1], 'folder') });
+        const t2 = (x) => new Date(x).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        lines.push(`🎯 Mission started: **${ms.title}**. Checking every ${ms.every} min${ms.folder ? ` in ${ms.folder}` : ''}${ms.reportAt ? `, report at ${t2(ms.reportAt)}${ms.daily ? ' every day' : ''}` : ''}${ms.endAt && !ms.endsWithReport ? `, until ${t2(ms.endAt)}` : ''}. Violet keeps the computer awake while it runs.`);
+      } catch (e) { lines.push(`🎯 Couldn't start the mission: ${e.message}`); }
+    }
+    for (const m of t.matchAll(/<violet_mission_stop>([\s\S]*?)<\/violet_mission_stop>/gi)) {
+      const ms = this.missions.findByWords(m[1].trim());
+      if (ms) { this.missions.stopMission(ms.id); lines.push(`🎯 Stopped: ${ms.title}.`); } else lines.push('🎯 No running mission matches that.');
+    }
+    for (const m of t.matchAll(/<violet_mission_report>([\s\S]*?)<\/violet_mission_report>/gi)) {
+      const ms = this.missions.findByWords(m[1].trim());
+      if (ms) { this.missions.report(ms.id).catch(() => { }); lines.push(`📋 Writing the report for ${ms.title} now. It'll pop up in a minute or two.`); } else lines.push('🎯 No running mission matches that.');
     }
     for (const m of t.matchAll(/<violet_deal\b([^>]*?)\/?>/gi)) {
       try { const w = this.deals.add({ query: attr(m[1], 'query'), target: attr(m[1], 'max') }); lines.push(`🏷️ Watching for "${w.query}" under $${w.target}. I'll alert you when one shows up (I only alert, never buy).`); }
@@ -323,6 +348,16 @@ class Labs {
         return await this.brief();
       case 'recap':
         return this.recap();
+      case 'missions':
+        if (method === 'POST') {
+          if (b.create) this.missions.create(b.create);
+          else if (b.stop) this.missions.stopMission(b.stop);
+          else if (b.remove) this.missions.remove(b.remove);
+          else if (b.check) this.missions.check(b.check).catch(() => { });
+          else if (b.report) this.missions.report(b.report).catch(() => { });
+          await new Promise(r => setTimeout(r, 200));
+        }
+        return this.missions.view();
       case 'home':
         return this.home.view();
       case 'deals':
@@ -394,6 +429,13 @@ class Labs {
       case 'prints:export': { const f = path.join(c.documentsDir, 'Violet', 'Print log.csv'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, this.prints.csv()); c.reveal(f); return { file: f }; }
       case 'brief:get': return await this.brief();
       case 'recap:get': return this.recap();
+      case 'missions:list': return this.missions.view();
+      case 'missions:create': this.missions.create(b); return this.missions.view();
+      case 'missions:stop': this.missions.stopMission(b.id); return this.missions.view();
+      case 'missions:remove': this.missions.remove(b.id); return this.missions.view();
+      case 'missions:check': this.missions.check(b.id).catch(() => { }); await new Promise(r => setTimeout(r, 200)); return this.missions.view();
+      case 'missions:report': this.missions.report(b.id).catch(() => { }); await new Promise(r => setTimeout(r, 200)); return this.missions.view();
+      case 'missions:pick-folder': return { folder: await c.pickFolder(), project: c.defaultFolder ? c.defaultFolder() : '' };
       case 'home:view': return { ...this.home.view(), computers: (await this.ctx.fleet.list().catch(() => [])).filter(x => x.canWake).map(x => ({ host: new URL(x.url).host, name: x.name })),
         routines: [], phonesKnown: Object.values(this.net.data.devices).filter(d => (this.home.cfg().phones || []).includes(d.mac)).map(d => d.name || d.hostname || d.mac) };
       case 'home:save': { const s = c.getSettings(); s.presence = { ...(s.presence || {}), ...b }; c.saveSettings(); this.home.tick().catch(() => { }); return this.home.view(); }

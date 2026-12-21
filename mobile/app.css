@@ -522,3 +522,15 @@ body.not-connected:not(.native-offline) .nc-banner { display: flex; }
 .md-max { flex: 0 0 76px !important; width: 76px; }
 .mph-row { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
 .mph-row input { margin-top: 3px; width: 20px; height: 20px; }
+
+/* Missions */
+.mmi-card { margin-bottom: 8px; }
+.mmi-card.off { opacity: .7; }
+.mmi-last { font-size: 14px; margin: 6px 0; }
+.mmi-card details summary { font-size: 14px; color: var(--accent); margin: 4px 0; }
+.mmi-report { white-space: pre-wrap; font-size: 14px; line-height: 1.45; padding: 8px 10px; border-radius: 12px; background: rgba(0,0,0,.2); }
+.mmi-new summary { color: var(--accent); font-size: 15px; margin: 4px 0 8px; }
+.mmi-form { display: grid; gap: 8px; }
+.mmi-form textarea { width: 100%; box-sizing: border-box; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); padding: 10px 12px; font: 15px var(--font); resize: vertical; }
+.mmi-row { display: flex; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+.mmi-row select, .mmi-row input { margin-left: 4px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); padding: 6px 8px; font: inherit; }

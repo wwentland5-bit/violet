@@ -1836,3 +1836,13 @@ body.custom-ui-on .app .shell { visibility: hidden; }
 .tm-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .tm-actions .btn { padding: 3px 8px; font-size: 12px; }
 .tl-item.td-hit { background: color-mix(in srgb, #3ecf8e 12%, transparent); }
+
+/* Missions */
+.tmi-card.off { opacity: .75; }
+.tl-dot.bad { background: #e5484d; }
+.tmi-last { margin: 4px 0; font-size: 13px; }
+.tmi-goal { font-style: italic; margin: 4px 0 6px; }
+.tmi-report { padding: 8px 12px; border-radius: 10px; background: rgba(0,0,0,.18); font-size: 13px; line-height: 1.5; }
+.tmi-report p { margin: 6px 0; }
+.tmi-report li { margin: 2px 0 2px 18px; }
+#tmi-goal { resize: vertical; font: inherit; }

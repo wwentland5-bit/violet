@@ -400,7 +400,7 @@
 
       <div class="tab-panel" data-panel="tools" hidden>
         <nav class="tl-nav" id="tl-nav">
-          <a href="#tl-brief">Brief</a><a href="#tl-find">Find</a><a href="#tl-clips">Clipboard</a><a href="#tl-prints">Prints</a>
+          <a href="#tl-missions">Missions</a><a href="#tl-brief">Brief</a><a href="#tl-find">Find</a><a href="#tl-clips">Clipboard</a><a href="#tl-prints">Prints</a>
           <a href="#tl-snake">Snake</a><a href="#tl-games">Game servers</a><a href="#tl-net">Network</a><a href="#tl-mesh">Mesh</a>
           <a href="#tl-sec">Security</a><a href="#tl-home">Home &amp; away</a><a href="#tl-health">PC health</a><a href="#tl-models">3D models</a>
           <a href="#tl-gt">Game time</a><a href="#tl-deals">Buy &amp; sell</a><a href="#tl-photos">Photo backup</a><a href="#tl-recap">Weekly recap</a>
@@ -493,6 +493,26 @@
           <div class="tl-row"><label class="toggle"><input type="checkbox" id="trc-on"><span>Send my weekly recap Sunday evening</span></label><button class="btn ghost small" id="trc-refresh">Refresh</button></div>
           <div class="tl-brief" id="trc-box">Loading…</div>
           <p class="hint">Or ask anytime: "weekly recap" or "how was my week?"</p>
+        </section>
+
+        <section class="tl-sec" id="tl-missions">
+          <h3>Missions</h3>
+          <p class="hint">Give Violet a job to keep doing in the background, like "check on my project every 30 minutes and give me a report at 6". Easiest: just ask in chat (or by voice on your phone). Violet keeps the computer awake while a mission runs, pings you only when something important changes, and sends the report here, to your phone notifications and into your phone chat.</p>
+          <div id="tmi-list"></div>
+          <details class="tl-more" id="tmi-new"><summary>New mission</summary>
+            <div class="tl-form">
+              <label class="tl-field">What should Violet keep an eye on? <textarea id="tmi-goal" class="tl-in" rows="2" placeholder="Check my Violet project: are the GitHub builds passing, what changed, anything broken?"></textarea></label>
+              <div class="tl-row">
+                <label class="tl-field">Check every <select id="tmi-every" class="tl-in"><option value="15">15 min</option><option value="30" selected>30 min</option><option value="60">hour</option><option value="120">2 hours</option><option value="360">6 hours</option></select></label>
+                <label class="tl-field">Report at <input id="tmi-report" type="time" class="tl-in tl-time"></label>
+                <label class="toggle"><input type="checkbox" id="tmi-daily"><span>Every day</span></label>
+                <label class="tl-field">Stop at <input id="tmi-until" type="time" class="tl-in tl-time"></label>
+              </div>
+              <label class="tl-field">Folder (optional) <span class="tl-row"><input id="tmi-folder" class="tl-in grow" placeholder="Leave empty, or pick a project folder"><button class="btn ghost small" id="tmi-pick">Choose…</button><button class="btn ghost small" id="tmi-proj">Use my open project</button></span></label>
+              <div class="tl-row"><button class="btn small" id="tmi-start">Start mission</button><span class="hint" id="tmi-msg"></span></div>
+              <p class="hint">Missions can read files and search the web, but never run commands or change anything. With no stop time, a mission ends after its report (or after 12 hours).</p>
+            </div>
+          </details>
         </section>
 
         <section class="tl-sec" id="tl-brief">
@@ -1197,6 +1217,7 @@
   <script src="printer.js"></script>
   <script src="tools.js"></script>
   <script src="tools2.js"></script>
+  <script src="missions-ui.js"></script>
   <script src="health.js"></script>
 </body>
 </html>

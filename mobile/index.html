@@ -196,6 +196,20 @@
       <div class="mb-card" id="mb-card" hidden><b id="mb-hello"></b><div class="x-sub" id="mb-home"></div><div id="mb-list"></div><button type="button" class="btn-soft mb-recap-btn" id="mb-recap-btn">Weekly recap</button></div>
       <div class="mb-card mb-recap" id="mr-card" hidden><b>Your last 7 days</b><div id="mr-list"></div></div>
 
+      <h3>Missions</h3>
+      <div id="mmi-list"></div>
+      <details class="mmi-new"><summary>New mission</summary>
+        <form id="mmi-form" class="mmi-form">
+          <textarea id="mmi-goal" rows="2" placeholder="Check my project every 30 min and tell me if a build fails"></textarea>
+          <div class="mmi-row">
+            <label>Every <select id="mmi-every"><option value="15">15 min</option><option value="30" selected>30 min</option><option value="60">1 hour</option><option value="120">2 hours</option></select></label>
+            <label>Report at <input id="mmi-report" type="time"></label>
+          </div>
+          <button type="submit" class="btn-soft">Start mission</button>
+          <p class="x-sub">Or just say it in chat: "check on my project every 30 minutes and give me a report at 6."</p>
+        </form>
+      </details>
+
       <div class="pp-card ms-sec" id="msec-card" hidden>
         <div class="pp-top"><b id="msec-title">Security</b><span id="msec-sub"></span></div>
         <div class="x-sub" id="msec-issues"></div>
