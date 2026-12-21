@@ -149,6 +149,12 @@
     say('Hold the card flat, fill the frame, no glare…');
     setTimeout(() => app.sendText('Scan this card: what is it, what is it worth ungraded, and is it worth grading?', { mode: 'card' }), 600);
   });
+  // Sell helper: identify it, look up recent SOLD prices, write the listing
+  if ($('cam-sell')) $('cam-sell').addEventListener('click', () => {
+    if (app.isBusy()) return;
+    say('Show the whole item, then the model label if it has one…');
+    setTimeout(() => app.sendText('Help me sell this: what is it, what does it actually sell for used, and write the listing.', { mode: 'sell' }), 600);
+  });
   app.onReply((ev) => { if (ev.type === 'card' && !$('cam').hidden) $('cam-you').textContent = `✓ ${ev.card.updated ? 'Updated' : 'Added'}: ${[ev.card.year, ev.card.set, ev.card.player].filter(Boolean).join(' ')} (${ev.card.count} in collection)`; });
   $('cam-type').addEventListener('click', () => { $('cam-form').hidden = !$('cam-form').hidden; if (!$('cam-form').hidden) $('cam-input').focus(); });
   $('cam-form').addEventListener('submit', (e) => {

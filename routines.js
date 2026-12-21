@@ -84,10 +84,10 @@ function checkSite(url, timeout = 10000) {
 }
 
 /** Push to the phone through ntfy (works with the app closed). JSON publish so emoji/accents are fine. */
-function ntfyPush(server, topic, title, message, { priority = 3, tags = [] } = {}) {
+function ntfyPush(server, topic, title, message, { priority = 3, tags = [], click = '' } = {}) {
   return new Promise((resolve, reject) => {
     if (!topic) return resolve(false);
-    const body = Buffer.from(JSON.stringify({ topic, title: String(title).slice(0, 120), message: String(message).slice(0, 3500), priority, tags }));
+    const body = Buffer.from(JSON.stringify({ topic, title: String(title).slice(0, 120), message: String(message).slice(0, 3500), priority, tags, ...(/^https:\/\//.test(click) ? { click } : {}) }));
     const u = new URL(server || 'https://ntfy.sh');
     const req = (u.protocol === 'http:' ? http : https).request({ hostname: u.hostname, port: u.port || undefined, path: u.pathname.replace(/\/$/, '') || '/', method: 'POST', timeout: 10000,
       headers: { 'Content-Type': 'application/json', 'Content-Length': body.length } }, (res) => { res.resume(); res.statusCode < 300 ? resolve(true) : reject(new Error(`ntfy said ${res.statusCode}`)); });

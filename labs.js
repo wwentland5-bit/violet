@@ -19,6 +19,14 @@ const { NetWatch } = require('./netwatch');
 const { MeshBridge, BROADCAST } = require('./mesh');
 const { ClipHistory } = require('./clips');
 const { buildBrief, BRIEF_RE } = require('./brief');
+const { Security } = require('./security');
+const { Presence } = require('./presence');
+const { PcHealth } = require('./pchealth');
+const { ModelLibrary } = require('./stllib');
+const { GameTime } = require('./gametime');
+const { Deals } = require('./deals');
+const { PhotoBackup } = require('./photos');
+const { buildRecap, RECAP_RE } = require('./recap');
 
 /** GET JSON from another of my computers (Tailscale identity proves it's mine) */
 function peerGet(host, p, timeout = 8000) {
@@ -48,14 +56,18 @@ const TOOLS_PROMPT =
   'To send a file from THIS computer to their phone, use <violet_send path="full path"/>; to send text or a link to their phone, use <violet_send>the text</violet_send>. ' +
   'To log snake care when they tell you about it (fed, refused, shed, weighed, cleaned), use <violet_snake kind="feed|refused|shed|weight|clean|note" value="food item or grams"/>. ' +
   'To start/stop/restart one of their game servers, use <violet_game name="server name" action="start|stop|restart|backup"/>. ' +
-  'To send a Meshtastic mesh message, use <violet_mesh to="node name or everyone">text under 200 characters</violet_mesh>.';
+  'To send a Meshtastic mesh message, use <violet_mesh to="node name or everyone">text under 200 characters</violet_mesh>. ' +
+  'To watch for a deal, use <violet_deal query="item and specs" max="price in USD"/> (it only alerts, never buys). ' +
+  'To add a 3D model to their print queue, use <violet_queue>a few words of the file name</violet_queue>. ' +
+  'To check a file for viruses, use <violet_scan path="full path"/>; for a quick scan of the whole computer, <violet_scan quick="1"/>.';
 
 class Labs {
   /** ctx: {reveal(path), pickFolder(), userDir, documentsDir, getSettings, saveSettings, send, notify(title, msg, level), clipboard, docker, transfer(), fleet, reminders(), widgets(), printerStatus(), stats, runAI(text, from)} */
   constructor(ctx) {
     this.ctx = ctx;
     const f = (n) => path.join(ctx.userDir, n);
-    const notify = (t, m, l) => ctx.notify(t, m, l);
+    // Away from home → important alerts become urgent on the phone
+    const notify = (t, m, l, url) => ctx.notify(t, m, l === 'alert' && this.home && this.home.away() ? 'urgent' : l, url);
     this.finder = new FileFinder({ getSettings: ctx.getSettings });
     this.prints = new PrintLog({ file: f('printlog.json'), notify });
     this.snake = new SnakeLog({ file: f('snake.json'), notify });
@@ -63,14 +75,27 @@ class Labs {
     this.net = new NetWatch({ file: f('netwatch.json'), getSettings: ctx.getSettings, notify: (t, m, l) => { if (ctx.getSettings().netAlerts !== false) notify(t, m, l); }, onChange: () => ctx.send('net:changed', this.net.view()) });
     this.mesh = new MeshBridge({ file: f('mesh.json'), getSettings: ctx.getSettings, notify, ask: (q, who) => ctx.runAI(q, who), onChange: (v) => ctx.send('mesh:changed', v) });
     this.clips = new ClipHistory({ file: f('clips.json'), clipboard: ctx.clipboard, getSettings: ctx.getSettings });
+    this.security = new Security({ file: f('security.json'), getSettings: ctx.getSettings, getSecret: ctx.getSecret, notify, downloadsDir: ctx.downloadsDir, onChange: () => ctx.send('security:changed', this.security.view()) });
+    this.health = new PcHealth({ file: f('pchealth.json'), notify, onChange: (v) => ctx.send('health:changed', v) });
+    this.models = new ModelLibrary({ file: f('models.json'), thumbDir: f('model-thumbs'), libraryDir: path.join(ctx.documentsDir, 'Violet', '3D models'), finder: this.finder, openFile: ctx.openFile });
+    this.gametime = new GameTime({ file: f('gametime.json'), getSettings: ctx.getSettings, notify, onChange: (v) => ctx.send('gametime:changed', v) });
+    this.deals = new Deals({ file: f('deals.json'), getSettings: ctx.getSettings, search: (p) => ctx.webAI(p, 'Deal search'), notify, onChange: (v) => ctx.send('deals:changed', v) });
+    this.photos = new PhotoBackup({ file: f('photos.json'), getDir: () => ctx.getSettings().photoBackupDir || path.join(ctx.picturesDir, 'Violet Phone Backup') });
+    this.home = new Presence({ file: f('presence.json'), getSettings: ctx.getSettings, net: this.net, notify, onChange: () => ctx.send('home:changed', this.home.view()),
+      actions: { brief: () => this.brief(), wake: (host) => ctx.fleet.wakeHost(host), startGame: (id) => this.games.startServer(id), stopGame: (id) => this.games.stopServer(id), games: () => this.games.view(), routine: (id) => ctx.runRoutine(id) } });
+    this.stateFile = f('labs-state.json');
+    this.state = { storage: {}, lastRecap: '' };
+    try { Object.assign(this.state, JSON.parse(fs.readFileSync(this.stateFile, 'utf8'))); } catch { }
   }
+  saveState() { try { fs.writeFileSync(this.stateFile, JSON.stringify(this.state)); } catch { } }
   start() {
     this.finder.start(); this.snake.start(); this.games.start(); this.net.start(); this.mesh.start(); this.clips.start();
+    this.security.start(); this.health.start(); this.gametime.start(); this.deals.start(); this.home.start();
     this.briefTimer = setInterval(() => this.briefSchedule(), 60000);
     this.lineTimer = setInterval(() => this.refreshLine(), 10 * 60000);
     setTimeout(() => this.refreshLine(), 45000);
   }
-  stop() { this.finder.stop(); this.snake.stop(); this.games.stopAll(); this.net.stop(); this.mesh.stop(); this.clips.stop(); clearInterval(this.briefTimer); clearInterval(this.lineTimer); }
+  stop() { this.finder.stop(); this.snake.stop(); this.games.stopAll(); this.net.stop(); this.mesh.stop(); this.clips.stop(); this.security.stop(); this.health.stop(); this.gametime.stop(); this.deals.stop(); this.home.stop(); clearInterval(this.briefTimer); clearInterval(this.lineTimer); }
 
   onPrinterTransition(from, to, st) { this.prints.onTransition(from, to, st); this.ctx.send('prints:changed', this.printsView()); }
   printsView() { return { stats: this.prints.stats(), recent: this.prints.recent(30), current: this.prints.current }; }
@@ -128,11 +153,45 @@ class Labs {
       games: () => this.games.line(),
       net: () => this.net.view(),
       snake: () => this.snake.summary(),
-      inbox: () => { const o = c.transfer() ? c.transfer().outbox().filter(i => !i.got) : []; return { count: o.length, names: o.map(i => i.kind === 'file' ? i.name : i.text.slice(0, 30)) }; }
+      inbox: () => { const o = c.transfer() ? c.transfer().outbox().filter(i => !i.got) : []; return { count: o.length, names: o.map(i => i.kind === 'file' ? i.name : i.text.slice(0, 30)) }; },
+      extra: () => {
+        const out = [];
+        const sc = this.security.score();
+        if (this.security.data.lastStatus && sc.level !== 'good') out.push({ key: 'security', icon: '🛡️', title: 'Security', text: sc.issues.slice(0, 2).join(' ') + (sc.threatsThisWeek ? ` ${sc.threatsThisWeek} threat alert(s) this week.` : ''), level: sc.level === 'bad' ? 'alert' : 'info' });
+        const hl = this.health.view();
+        if (hl.problems && hl.problems.length) out.push({ key: 'health', icon: '🩺', title: 'PC health', text: hl.problems.join('; '), level: 'alert' });
+        const fz = this.gametime.view().frozen; if (fz.length) out.push({ key: 'frozen', icon: '🧊', title: 'Frozen game', text: fz.map(x => x.game).join(', ') + ' stopped responding.', level: 'alert' });
+        const q = this.models.queue(); if (q.length) out.push({ key: 'queue', icon: '📐', title: 'Print next', text: q.slice(0, 3).map(i => i.name).join(', ') + (q.length > 3 ? ` (+${q.length - 3})` : '') });
+        const deals = this.deals.view().watches.filter(w => w.found.some(f => f.seen > Date.now() - 86400000 && f.price + f.shipping <= w.target));
+        if (deals.length) out.push({ key: 'deals', icon: '🏷️', title: 'Deals', text: deals.map(w => `${w.query} under $${w.target}`).join(', '), level: 'alert' });
+        return out;
+      }
     });
   }
+  recap() {
+    return buildRecap({ prints: this.prints, games: this.gametime, snake: this.snake, net: this.net, health: this.health, security: this.security, deals: this.deals, photos: this.photos,
+      home: () => { const l = this.home.data.log.filter(x => x.at > Date.now() - 7 * 86400000 && x.state === 'home'); return l.length ? `came home ${l.length} time${l.length === 1 ? '' : 's'}.` : ''; },
+      storage: () => {
+        const days = Object.keys(this.state.storage).sort(); if (days.length < 2) return '';
+        const now = this.state.storage[days[days.length - 1]], then = this.state.storage[days.find(d => d >= new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10)) || days[0]];
+        const diff = Math.round(then - now);
+        return `${Math.round(now)} GB free (${diff > 0 ? `${diff} GB used up this week` : diff < 0 ? `${-diff} GB freed this week` : 'no change'})${diff > 0 && now / diff < 8 ? `: at this rate it fills in about ${Math.round(now / diff)} weeks` : ''}.`;
+      } });
+  }
+  isRecap(text) { return RECAP_RE.test(String(text || '')); }
   /** Short brief line for the iPhone widget (refreshed every 10 minutes, never blocks) */
-  async refreshLine() { try { this.line = (await this.brief()).line; } catch { } }
+  async refreshLine() {
+    try { this.line = (await this.brief()).line; } catch { }
+    // Free disk space once a day (for the weekly recap's storage trend)
+    try { const st = await this.ctx.stats.read(); if (st.disk && st.disk.freeGB != null) { this.state.storage[new Date().toISOString().slice(0, 10)] = st.disk.freeGB; const k = Object.keys(this.state.storage).sort().slice(-60); this.state.storage = Object.fromEntries(k.map(d => [d, this.state.storage[d]])); this.saveState(); } } catch { }
+    // Weekly recap: Sunday at 6 PM (setting recapOn)
+    const now = new Date();
+    if (this.ctx.getSettings().recapOn !== false && now.getDay() === 0 && now.getHours() >= 18 && this.state.lastRecap !== now.toDateString()) {
+      this.state.lastRecap = now.toDateString(); this.saveState();
+      const r = this.recap();
+      this.ctx.notify('Your week', r.sections.map(x => `${x.icon} ${x.text}`).join('\n') || 'Quiet week.', 'info');
+    }
+  }
   briefLine() { return this.line || ''; }
   async briefSchedule() {
     const s = this.ctx.getSettings();
@@ -153,6 +212,8 @@ class Labs {
     const sn = this.snake.line(); if (sn) lines.push(`Snake (${this.snake.data.species}): ${sn}`);
     const g = this.games.line(); if (g) lines.push('Game servers: ' + g);
     const n = this.net.line(); if (n) lines.push('Home network: ' + n);
+    for (const l of [this.security.line(), this.health.line(), this.gametime.line(), this.deals.line(), this.models.line()]) if (l) lines.push(l);
+    if (this.home.cfg().on) lines.push(`Home/away: Wyatt is ${this.home.data.state === 'home' ? 'home' : this.home.data.state === 'away' ? 'away from home' : 'unknown'} right now.`);
     const st = this.prints.stats(); if (st.total) lines.push(`Print log: ${st.total} prints, ${st.successRate}% succeed, ${st.hoursThisMonth} h printed this month.`);
     if (this.mesh.cfg().on) lines.push(`Meshtastic: ${this.mesh.connected ? 'connected' : 'not connected'}; nodes: ${this.mesh.view().nodes.slice(0, 12).map(x => x.longName || x.shortName).join(', ')}.`);
     return lines.join('\n');
@@ -190,6 +251,22 @@ class Labs {
         else if (action === 'restart') await this.games.restartServer(s.id); else if (action === 'backup') await this.games.backup(s.id); else throw new Error('unknown action');
         lines.push(`🎮 ${s.name}: ${({ start: 'starting', stop: 'stopping (saving the world first)', restart: 'restarting', backup: 'backed up' })[action]}.`);
       } catch (e) { lines.push(`🎮 ${s.name}: ${e.message}`); }
+    }
+    for (const m of t.matchAll(/<violet_deal\b([^>]*?)\/?>/gi)) {
+      try { const w = this.deals.add({ query: attr(m[1], 'query'), target: attr(m[1], 'max') }); lines.push(`🏷️ Watching for "${w.query}" under $${w.target}. I'll alert you when one shows up (I only alert, never buy).`); }
+      catch (e) { lines.push(`🏷️ ${e.message}`); }
+    }
+    for (const m of t.matchAll(/<violet_queue>([\s\S]*?)<\/violet_queue>/gi)) {
+      const r = this.models.list({ q: m[1].trim(), limit: 3 });
+      if (!r.items.length) { lines.push(`📐 No 3D model matching "${m[1].trim()}".`); continue; }
+      this.models.queueAdd(r.items[0].id); lines.push(`📐 Added ${r.items[0].name} to your print queue.`);
+    }
+    for (const m of t.matchAll(/<violet_scan\b([^>]*?)\/?>/gi)) {
+      try {
+        if (attr(m[1], 'quick')) { this.security.scan('quick').catch(() => { }); lines.push('🛡️ Started a quick scan. I\'ll tell you what it finds.'); continue; }
+        const r = await this.security.checkFile(attr(m[1], 'path'));
+        lines.push(r ? `🛡️ ${r.name}: ${r.verdict === 'threat' ? 'DANGEROUS' : r.verdict === 'warn' ? 'be careful' : 'looks clean'}. ${r.issues.join(' ')}` : '🛡️ Couldn\'t find that file.');
+      } catch (e) { lines.push(`🛡️ ${e.message}`); }
     }
     for (const m of t.matchAll(/<violet_mesh\b([^>]*)>([\s\S]*?)<\/violet_mesh>/gi)) {
       try {
@@ -244,6 +321,33 @@ class Labs {
         return this.printsView();
       case 'brief':
         return await this.brief();
+      case 'recap':
+        return this.recap();
+      case 'home':
+        return this.home.view();
+      case 'deals':
+        if (method === 'GET') return this.deals.view();
+        if (b.remove) this.deals.remove(b.remove); else if (b.run) await this.deals.run(b.run); else this.deals.add(b);
+        return this.deals.view();
+      case 'health':
+        if (method === 'POST') await this.health.check();
+        return this.health.view();
+      case 'models':
+        if (method === 'GET') {
+          const r = this.models.list({ q: q.get('q') || '', tag: q.get('tag') || '', limit: 24 });
+          const withThumb = (i) => ({ ...this.models.prepare(i.id), thumb: this.models.thumb(i.id) });
+          return { queue: this.models.queue().map(withThumb), items: r.items.map(withThumb), tags: r.tags, total: r.total };
+        }
+        if (b.queueAdd) this.models.queueAdd(b.queueAdd); if (b.queueRemove) this.models.queueRemove(b.queueRemove); if (b.open) this.models.open(b.open, !!b.fromQueue);
+        return { queue: this.models.queue() };
+      case 'gametime':
+        if (method === 'POST' && b.kill) await this.gametime.forceClose(b.kill);
+        return this.gametime.view();
+      case 'photos':
+        return this.photos.view();
+      case 'security':
+        if (method === 'POST' && b.scan) { this.security.scan(b.scan === 'full' ? 'full' : 'quick').catch(() => { }); await new Promise(r => setTimeout(r, 300)); }
+        return this.security.view();
       default: throw Object.assign(new Error('Update Violet on the computer to use this.'), { status: 404 });
     }
   }
@@ -289,6 +393,44 @@ class Labs {
       case 'prints:remove': this.prints.remove(b.id); return this.printsView();
       case 'prints:export': { const f = path.join(c.documentsDir, 'Violet', 'Print log.csv'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, this.prints.csv()); c.reveal(f); return { file: f }; }
       case 'brief:get': return await this.brief();
+      case 'recap:get': return this.recap();
+      case 'home:view': return { ...this.home.view(), computers: (await this.ctx.fleet.list().catch(() => [])).filter(x => x.canWake).map(x => ({ host: new URL(x.url).host, name: x.name })),
+        routines: [], phonesKnown: Object.values(this.net.data.devices).filter(d => (this.home.cfg().phones || []).includes(d.mac)).map(d => d.name || d.hostname || d.mac) };
+      case 'home:save': { const s = c.getSettings(); s.presence = { ...(s.presence || {}), ...b }; c.saveSettings(); this.home.tick().catch(() => { }); return this.home.view(); }
+      case 'home:test': await this.home.transition(b.state === 'away' ? 'away' : 'home', 'test'); return this.home.view();
+      case 'deals:list': return this.deals.view();
+      case 'deals:add': this.deals.add(b); return this.deals.view();
+      case 'deals:remove': this.deals.remove(b.id); return this.deals.view();
+      case 'deals:update': this.deals.update(b.id, b); return this.deals.view();
+      case 'deals:run': await this.deals.run(b.id); return this.deals.view();
+      case 'health:view': return this.health.view();
+      case 'health:check': return await this.health.check();
+      case 'models:list': return this.models.list(b);
+      case 'models:prepare': return { item: this.models.prepare(b.id), thumb: this.models.thumb(b.id) };
+      case 'models:stl': return { data: this.models.stlBytes(b.id) };
+      case 'models:save-thumb': this.models.saveThumb(b.id, b.dataUrl); return {};
+      case 'models:tags': this.models.setTags(b.id, b.tags); return { item: this.models.item(this.models.find(b.id)) };
+      case 'models:note': this.models.setNote(b.id, b.note); return {};
+      case 'models:queue': return { queue: this.models.queue() };
+      case 'models:queue-add': this.models.queueAdd(b.id); return { queue: this.models.queue() };
+      case 'models:queue-remove': this.models.queueRemove(b.id); return { queue: this.models.queue() };
+      case 'models:queue-move': this.models.queueMove(b.id, b.dir); return { queue: this.models.queue() };
+      case 'models:open': return this.models.open(b.id, !!b.fromQueue);
+      case 'models:reveal': c.reveal(this.models.find(b.id).path); return {};
+      case 'models:library': fs.mkdirSync(this.models.libraryDir, { recursive: true }); c.openFile(this.models.libraryDir); return {};
+      case 'gametime:view': return this.gametime.view();
+      case 'gametime:kill': return await this.gametime.forceClose(b.pid);
+      case 'photos:view': return this.photos.view();
+      case 'photos:open': { const d = this.photos.getDir(); fs.mkdirSync(d, { recursive: true }); c.openFile(d); return {}; }
+      case 'security:view': return this.security.view();
+      case 'security:status': await this.security.status(); return this.security.view();
+      case 'security:scan': return await this.security.scan(b.kind === 'full' ? 'full' : 'quick');
+      case 'security:update': await this.security.updateDefinitions(); return this.security.view();
+      case 'security:check-file': { const p = b.path || await c.pickFile(); if (!p) return {}; return { result: await this.security.checkFile(p) }; }
+      case 'security:threats': return { threats: await this.security.threats() };
+      case 'security:startup': return { items: await this.security.startupItems() };
+      case 'security:remove-startup': await this.security.removeStartup(b.id); return { items: await this.security.startupItems() };
+      case 'security:vt-key': c.setSecret('virustotal', String(b.key || '').trim()); { const s = c.getSettings(); s.secVirusTotal = !!String(b.key || '').trim(); c.saveSettings(); } return this.security.view();
       default: throw new Error('Unknown tool action ' + name + ':' + action);
     }
   }
@@ -308,6 +450,10 @@ class Labs {
     if (m.on) rows.push(['Meshtastic', m.connected ? 'ok' : 'fail', m.connected ? `Connected to ${m.host}${m.myNode ? ' (' + m.myNode + ')' : ''}, ${m.nodes.length} nodes heard.` : `Not connected: ${m.error || 'trying…'}`]);
     for (const g of this.games.view()) rows.push([`Game server: ${g.name}`, g.up ? 'ok' : g.running ? 'warn' : 'warn', g.up ? `Up, ${g.online}/${g.max} online.` : g.running ? 'Starting…' : 'Not running.']);
     const f = this.finder.status();
+    const sc = this.security.score(), sst = this.security.data.lastStatus;
+    if (sst) rows.push(['Security', sc.level === 'good' ? 'ok' : sc.level === 'bad' ? 'fail' : 'warn', sc.level === 'good' ? `${this.security.engineName()} is on and up to date.` : sc.issues.join(' ')]);
+    const hl = this.health.view();
+    if (hl.at) rows.push(['Drive health', hl.problems.length ? 'fail' : 'ok', hl.problems.length ? hl.problems.join('; ') : `${hl.drives.length} drive${hl.drives.length === 1 ? '' : 's'} healthy.`]);
     rows.push(['Find anything', f.files ? 'ok' : 'warn', f.files ? `${f.files.toLocaleString()} files indexed in ${f.folders.length} folders.` : 'Indexing your folders…']);
     return rows;
   }

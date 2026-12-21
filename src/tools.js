@@ -223,6 +223,16 @@
       info.append(name, el('span', 'hint', `${d.here ? '● here now' : 'last seen ' + ago(d.lastSeen)} · ${d.ip} · ${d.mac}${d.trusted ? '' : ' · new'}`));
       row.append(info);
       if (!d.trusted) row.append(btn('It\'s mine', '', async () => netView((await call('net', 'device', { mac: d.mac, trusted: true })))));
+      const phones = (S.presence && S.presence.phones) || [];
+      const isPhone = phones.includes(d.mac);
+      row.append(btn(isPhone ? 'My phone ✓' : 'This is my phone', 'ghost', async () => {
+        const next = isPhone ? phones.filter(m => m !== d.mac) : [...phones, d.mac];
+        S.presence = { ...(S.presence || {}), phones: next };
+        await call('home', 'save', { phones: next });
+        if (!isPhone) await call('net', 'device', { mac: d.mac, trusted: true, name: name.value || 'My phone' });
+        netView(await call('net', 'view'));
+        document.dispatchEvent(new CustomEvent('violet-phone-changed'));
+      }));
       row.append(btn('✕', 'ghost', async () => netView(await call('net', 'forget', { mac: d.mac }))));
       box.append(row);
     }

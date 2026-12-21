@@ -402,7 +402,98 @@
         <nav class="tl-nav" id="tl-nav">
           <a href="#tl-brief">Brief</a><a href="#tl-find">Find</a><a href="#tl-clips">Clipboard</a><a href="#tl-prints">Prints</a>
           <a href="#tl-snake">Snake</a><a href="#tl-games">Game servers</a><a href="#tl-net">Network</a><a href="#tl-mesh">Mesh</a>
+          <a href="#tl-sec">Security</a><a href="#tl-home">Home &amp; away</a><a href="#tl-health">PC health</a><a href="#tl-models">3D models</a>
+          <a href="#tl-gt">Game time</a><a href="#tl-deals">Buy &amp; sell</a><a href="#tl-photos">Photo backup</a><a href="#tl-recap">Weekly recap</a>
         </nav>
+
+        <section class="tl-sec" id="tl-sec">
+          <h3>Violet Security</h3>
+          <p class="hint" id="ts-engine-hint">Violet uses your computer's real antivirus engine (Microsoft Defender on Windows, ClamAV on Mac/Linux) and adds its own watch on downloads and startup programs. Keep Defender on: Violet works with it, not instead of it.</p>
+          <div class="ts-score" id="ts-score"></div>
+          <div class="tl-row">
+            <button class="btn small" id="ts-quick">Quick scan</button>
+            <button class="btn ghost small" id="ts-full">Full scan</button>
+            <button class="btn ghost small" id="ts-file">Check a file…</button>
+            <button class="btn ghost small" id="ts-update">Update definitions</button>
+          </div>
+          <div class="tl-row">
+            <label class="toggle"><input type="checkbox" id="ts-dl"><span>Check new downloads</span></label>
+            <label class="toggle"><input type="checkbox" id="ts-startup"><span>Alert me about new startup programs</span></label>
+          </div>
+          <div id="ts-events" class="tl-list"></div>
+          <details class="tl-more" id="ts-startup-box"><summary>Programs that start with this computer</summary><div id="ts-startup-list" class="tl-list"></div></details>
+          <details class="tl-more" id="ts-threats-box"><summary>Threat history</summary><div id="ts-threats" class="tl-list"></div></details>
+          <details class="tl-more"><summary>VirusTotal (optional, second opinion)</summary>
+            <p class="hint">With a free VirusTotal key, Violet also looks up each new download's fingerprint (it never uploads the file) and shows how many of ~70 antivirus engines flag it. Get a key at virustotal.com → sign up → API key. Free keys allow 4 lookups a minute.</p>
+            <div class="tl-row"><input id="ts-vt" class="tl-in grow" type="password" placeholder="Paste your VirusTotal API key" autocomplete="off"><button class="btn small" id="ts-vt-save">Save</button><span class="hint" id="ts-vt-msg"></span></div>
+          </details>
+        </section>
+
+        <section class="tl-sec" id="tl-home">
+          <h3>Home &amp; away</h3>
+          <p class="hint">Violet notices when your phone joins or leaves your home Wi-Fi. First, mark your phone in <a href="#tl-net">Network</a> → "This is my phone".</p>
+          <div class="tl-row"><label class="toggle"><input type="checkbox" id="th-on"><span>Turn on home &amp; away</span></label><span class="hint" id="th-state"></span></div>
+          <div class="th-grid">
+            <div><b>When I get home</b>
+              <label class="toggle"><input type="checkbox" id="th-brief"><span>Welcome brief on my phone</span></label>
+              <div id="th-wake"></div><div id="th-games-on"></div><div id="th-rt-arrive"></div>
+            </div>
+            <div><b>When I leave</b>
+              <label class="toggle"><input type="checkbox" id="th-stop"><span>Stop game servers nobody is on</span></label>
+              <label class="toggle"><input type="checkbox" id="th-away"><span>Away mode: important alerts are urgent on my phone</span></label>
+              <div id="th-rt-leave"></div>
+            </div>
+          </div>
+          <div class="tl-row"><button class="btn ghost small" id="th-test-home">Test "I'm home"</button><button class="btn ghost small" id="th-test-away">Test "I left"</button></div>
+          <div id="th-log" class="tl-list"></div>
+        </section>
+
+        <section class="tl-sec" id="tl-health">
+          <h3>PC health</h3>
+          <p class="hint">Drive health and wear, temperatures, graphics driver age and uptime. Checked every 6 hours; Violet warns you before a drive fails, so you can back it up.</p>
+          <div id="tp-box"></div>
+          <div class="tl-row"><button class="btn ghost small" id="tp-check">Check now</button></div>
+        </section>
+
+        <section class="tl-sec" id="tl-models">
+          <h3>3D models</h3>
+          <p class="hint">Every STL, 3MF, STEP and OBJ in your folders (plus Documents/Violet/3D models). Tag them, line up a "print next" queue, and open one in your slicer with a click.</p>
+          <div class="tl-sub">Print next</div>
+          <div id="tm-queue" class="tm-grid"></div>
+          <div class="tl-row"><input id="tm-q" class="tl-in grow" placeholder="Search models" autocomplete="off"><select id="tm-tag" class="tl-in"><option value="">All tags</option></select><button class="btn ghost small" id="tm-lib">Open library folder</button></div>
+          <div id="tm-list" class="tm-grid"></div>
+          <p class="hint" id="tm-count"></p>
+        </section>
+
+        <section class="tl-sec" id="tl-gt">
+          <h3>Game time</h3>
+          <div class="tl-row"><label class="toggle"><input type="checkbox" id="tg2-on"><span>Track game time</span></label><span class="hint">Games are spotted by their install folder (Steam, Epic, GOG, Xbox) plus Minecraft.</span></div>
+          <div id="tgt-frozen"></div>
+          <canvas id="tgt-chart" class="tl-chart" width="640" height="110"></canvas>
+          <div class="tl-stats" id="tgt-stats"></div>
+          <div id="tgt-week" class="tl-list"></div>
+        </section>
+
+        <section class="tl-sec" id="tl-deals">
+          <h3>Buy &amp; sell</h3>
+          <p class="hint">Watch for a deal: Violet searches eBay, Amazon Renewed, Best Buy open-box, Newegg and local listings every few hours and alerts you when one is at or under your price. It never buys anything. To <b>sell</b> something: open the camera on your phone and tap <b>Sell it</b>; Violet looks up what it actually sells for and writes the listing.</p>
+          <div class="tl-row"><input id="td-q" class="tl-in grow" placeholder="What to watch for, like 32GB DDR5 6000 RAM"><input id="td-max" class="tl-in tl-num" placeholder="Max $"><select id="td-cond" class="tl-in"><option value="any">Any condition</option><option value="used">Used</option><option value="new">New / open-box</option></select><button class="btn small" id="td-add">Watch</button></div>
+          <div id="td-list"></div>
+        </section>
+
+        <section class="tl-sec" id="tl-photos">
+          <h3>Phone photo backup</h3>
+          <p class="hint">Turn it on in the Violet iPhone app (Control center → Photo backup). New photos and videos copy here over home Wi-Fi when you open Violet, sorted into year-month folders with their original dates.</p>
+          <div class="tl-stats" id="tph-stats"></div>
+          <div class="tl-row"><button class="btn ghost small" id="tph-open">Open backup folder</button></div>
+        </section>
+
+        <section class="tl-sec" id="tl-recap">
+          <h3>Weekly recap</h3>
+          <div class="tl-row"><label class="toggle"><input type="checkbox" id="trc-on"><span>Send my weekly recap Sunday evening</span></label><button class="btn ghost small" id="trc-refresh">Refresh</button></div>
+          <div class="tl-brief" id="trc-box">Loading…</div>
+          <p class="hint">Or ask anytime: "weekly recap" or "how was my week?"</p>
+        </section>
 
         <section class="tl-sec" id="tl-brief">
           <h3>Morning brief</h3>
@@ -1105,6 +1196,7 @@
   <script src="transfer.js"></script>
   <script src="printer.js"></script>
   <script src="tools.js"></script>
+  <script src="tools2.js"></script>
   <script src="health.js"></script>
 </body>
 </html>

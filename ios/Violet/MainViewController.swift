@@ -478,10 +478,21 @@ final class MainViewController: UIViewController {
         present(sheet, animated: true)
     }
 
+    /// Photo backup progress → the page (Control center shows it)
+    func connectPhotoReport() {
+        PhotoBackup.shared.report = { [weak self] info in
+            guard let data = try? JSONSerialization.data(withJSONObject: info), let json = String(data: data, encoding: .utf8) else { return }
+            self?.webView.evaluateJavaScript("window.__violetPhotos && window.__violetPhotos(\(json))", completionHandler: nil)
+        }
+    }
+
     @objc private func appBecameActive() {
         removePrivacyCover()
         if pendingAutoUnlock, let v = lockView { pendingAutoUnlock = false; v.autoUnlock() }
         lockIfNeeded()
+        // New photos since last time → computer (if photo backup is on, on Wi-Fi)
+        connectPhotoReport()
+        PhotoBackup.shared.runIfEnabled()
         // "Check for updates now" switch in iPhone Settings → Violet
         let d = UserDefaults.standard
         if d.bool(forKey: "checkUpdatesNow") { d.set(false, forKey: "checkUpdatesNow"); Updater.check(from: self, force: true) }
@@ -538,6 +549,11 @@ final class MainViewController: UIViewController {
         // The pairing key for this computer (for the Apple Watch app), into the Keychain
         if let tok = msg["authToken"] as? String, tok.count >= 16, tok.count <= 200, let host = webView.url?.host ?? Store.url?.host {
             TokenStore.save(tok, host: host)
+        }
+        // Photo backup on/off or "back up now" (Control center → Photo backup)
+        if let pb = msg["photoBackup"] as? [String: Any] {
+            connectPhotoReport()
+            if pb["now"] as? Bool == true { PhotoBackup.shared.run() } else { PhotoBackup.shared.handle(pb) }
         }
         if let info = msg["pcInfo"] as? [String: Any] {
             Store.updateCurrent(name: info["name"] as? String ?? "", os: info["os"] as? String ?? "", version: info["version"] as? String ?? "")

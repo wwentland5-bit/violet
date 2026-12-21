@@ -249,6 +249,15 @@ class PhoneServer {
       const L = this.labsApi && this.labsApi();
       return this.json(res, 200, { ...(this.progress ? this.progress.snapshot() : { active: false, last: null }), brief: L ? L.briefLine() : '' });   // newest task, phone or computer
     }
+    // ----- Phone photo backup (from the iPhone app, home Wi-Fi) -----
+    if (p === '/api/photos/upload' && req.method === 'POST') {
+      if (!this.device(req)) return this.json(res, 401, { error: 'Not paired.' });
+      const L = this.labsApi && this.labsApi();
+      if (!L) return this.json(res, 503, { error: 'Violet is still starting.' });
+      if (url.searchParams.get('check')) return this.json(res, 200, { have: L.photos.has(url.searchParams.get('id')) });
+      try { return this.json(res, 200, await L.photos.receive(req, Object.fromEntries(url.searchParams))); }
+      catch (err) { return this.json(res, err.status || 500, { error: err.message }); }
+    }
     // ----- Tools: find, clipboard, snake, game servers, network, mesh, print log, morning brief -----
     if (p.startsWith('/api/x/')) {
       if (!this.device(req) && !(await this.sameAccount(req))) return this.json(res, 401, { error: 'Not paired.' });
@@ -463,7 +472,7 @@ class PhoneServer {
         .filter(i => i && typeof i.dataUrl === 'string' && /^data:image\/jpeg;base64,/.test(i.dataUrl) && i.dataUrl.length < 3_000_000)
         .map(i => ({ dataUrl: i.dataUrl }));
       const camera = !!body.camera;
-      const mode = body.mode === 'card' ? 'card' : '';
+      const mode = body.mode === 'card' ? 'card' : body.mode === 'sell' ? 'sell' : '';
       // Stream newline-delimited JSON: {"t":"delta","x":"…"} … {"t":"done", …}
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
       const write = (o) => { try { res.write(JSON.stringify(o) + '\n'); } catch { /* phone left */ } };

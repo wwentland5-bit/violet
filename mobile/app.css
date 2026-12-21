@@ -503,3 +503,22 @@ body.not-connected:not(.native-offline) .nc-banner { display: flex; }
 .mt-msg.out { justify-self: end; background: color-mix(in srgb, var(--accent) 25%, var(--surface-2)); }
 .mt-msg .x-sub { display: block; font-size: 11px; }
 #mn-card .btn-soft { margin-top: 8px; }
+
+/* Control center part 2 */
+.cam-col { display: grid; gap: 8px; }
+.cam-col .cam-pill { height: 38px; min-width: 96px; font-size: 14px; }
+.mb-recap-btn { margin-top: 8px; }
+.mb-recap { background: var(--surface-2); }
+.ms-sec { margin-bottom: 14px; }
+.ms-sec[data-level=good] { border-color: color-mix(in srgb, #3ecf8e 60%, var(--border)); }
+.ms-sec[data-level=warn] { border-color: #f5a524; }
+.ms-sec[data-level=bad] { border-color: #e5484d; background: color-mix(in srgb, #e5484d 10%, var(--surface-2)); }
+.ms-sec .btn-soft, #mph-wrap .btn-soft { margin-top: 8px; }
+.mq-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x mandatory; }
+.mq-card { flex: 0 0 150px; scroll-snap-align: start; display: grid; gap: 4px; padding: 8px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2); }
+.mq-card b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mq-pic { aspect-ratio: 4 / 3; border-radius: 10px; background: rgba(0,0,0,.3); display: grid; place-items: center; font-size: 12px; overflow: hidden; }
+.mq-pic img { width: 100%; height: 100%; object-fit: contain; }
+.md-max { flex: 0 0 76px !important; width: 76px; }
+.mph-row { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+.mph-row input { margin-top: 3px; width: 20px; height: 20px; }

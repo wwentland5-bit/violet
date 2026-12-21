@@ -89,7 +89,7 @@
       <div class="cam-bottom">
         <button type="button" class="cam-pill" id="cam-what">What's this?</button>
         <button type="button" class="cam-mic" id="cam-mic" aria-label="Talk"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-        <button type="button" class="cam-pill" id="cam-card">Scan card</button>
+        <div class="cam-col"><button type="button" class="cam-pill" id="cam-card">Scan card</button><button type="button" class="cam-pill" id="cam-sell">Sell it</button></div>
       </div>
     </section>
 
@@ -193,7 +193,15 @@
       <button data-tab="pz" role="tab" aria-selected="false">Personalize</button>
     </div>
     <div class="sheet-body" id="cc-panel">
-      <div class="mb-card" id="mb-card" hidden><b id="mb-hello"></b><div id="mb-list"></div></div>
+      <div class="mb-card" id="mb-card" hidden><b id="mb-hello"></b><div class="x-sub" id="mb-home"></div><div id="mb-list"></div><button type="button" class="btn-soft mb-recap-btn" id="mb-recap-btn">Weekly recap</button></div>
+      <div class="mb-card mb-recap" id="mr-card" hidden><b>Your last 7 days</b><div id="mr-list"></div></div>
+
+      <div class="pp-card ms-sec" id="msec-card" hidden>
+        <div class="pp-top"><b id="msec-title">Security</b><span id="msec-sub"></span></div>
+        <div class="x-sub" id="msec-issues"></div>
+        <div id="msec-events"></div>
+        <button type="button" class="btn-soft" id="msec-scan">Quick scan</button>
+      </div>
       <div class="cc-pc"><b id="cc-pc-name">Your computer</b><span id="cc-pc-sub">Loading…</span></div>
       <div class="cc-stats" id="cc-stats" hidden></div>
 
@@ -274,6 +282,24 @@
       <div id="mc-list"></div>
 
       <div id="mn-wrap" hidden><h3>Network</h3><div class="pp-card" id="mn-card"></div></div>
+
+      <div id="mq-wrap" hidden><h3>Print next</h3><div class="mq-row" id="mq-list"></div></div>
+
+      <div id="mgt-wrap" hidden><h3>Game time</h3><div class="pp-card" id="mgt-card"></div></div>
+
+      <h3>Deal watch</h3>
+      <div id="md-list"></div>
+      <form class="x-mem-add" id="md-form"><input id="md-q" placeholder="Watch for… like used RX 7800 XT" autocomplete="off"><input id="md-max" class="md-max" inputmode="decimal" placeholder="Max $"><button type="submit">Watch</button></form>
+      <p class="x-sub">To sell something: camera → Sell it.</p>
+
+      <div id="mph-wrap" hidden>
+        <h3>Photo backup</h3>
+        <div class="pp-card">
+          <label class="mph-row"><input type="checkbox" id="mph-on"> <span>Back up new photos and videos to this computer (home Wi-Fi, when Violet is open)</span></label>
+          <div class="x-sub" id="mph-status"></div>
+          <button type="button" class="btn-soft" id="mph-now">Back up now</button>
+        </div>
+      </div>
 
       <div id="mm-wrap" hidden>
         <h3>Mesh</h3>
@@ -389,6 +415,7 @@
   <script src="extras.js"></script>
   <script src="send.js"></script>
   <script src="tools.js"></script>
+  <script src="tools2.js"></script>
   <script src="hud-reactor.js"></script>
   <script src="hud.js"></script>
   <script src="design.js"></script>

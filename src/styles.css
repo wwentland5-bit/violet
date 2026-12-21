@@ -1814,3 +1814,25 @@ body.custom-ui-on .app .shell { visibility: hidden; }
 .hint.good { color: #3ecf8e; } .hint.bad { color: #e5484d; }
 .tl-toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; transition: .2s; background: var(--panel, #222); border: 1px solid var(--border); padding: 8px 14px; border-radius: 10px; z-index: 999; font-size: 13px; pointer-events: none; }
 .tl-toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ===== Tools part 2 ===== */
+.ts-score { padding: 14px 16px; border-radius: 14px; border: 1px solid var(--border); display: grid; gap: 4px; max-width: 640px; margin: 8px 0; }
+.ts-score.good { border-color: #3ecf8e; background: color-mix(in srgb, #3ecf8e 8%, transparent); }
+.ts-score.warn { border-color: #f5a524; background: color-mix(in srgb, #f5a524 8%, transparent); }
+.ts-score.bad { border-color: #e5484d; background: color-mix(in srgb, #e5484d 10%, transparent); }
+.ts-head { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.ts-shield { font-size: 22px; }
+.tl-item.ts-alert { background: color-mix(in srgb, #e5484d 12%, transparent); }
+.th-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 8px 0; }
+.th-grid > div { display: grid; gap: 6px; align-content: start; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
+.tm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 8px 0; }
+.tm-card { border: 1px solid var(--border); border-radius: 12px; padding: 8px; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.tm-pic { aspect-ratio: 4 / 3; border-radius: 8px; background: rgba(0,0,0,.25); display: grid; place-items: center; color: var(--muted); font-size: 12px; overflow: hidden; }
+.tm-pic img { width: 100%; height: 100%; object-fit: contain; }
+.tm-name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-card .hint { font-size: 11px; margin: 0; }
+.tm-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.tm-tag { font-size: 10px; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.tm-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.tm-actions .btn { padding: 3px 8px; font-size: 12px; }
+.tl-item.td-hit { background: color-mix(in srgb, #3ecf8e 12%, transparent); }

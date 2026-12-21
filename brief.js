@@ -61,6 +61,8 @@ async function buildBrief(p) {
     if (bits.length) add('snake', '🐍', sn.name, bits.join(' · '), sn.feedDue || (sn.notes && sn.notes.length) ? 'alert' : 'info');
   }
 
+  for (const e of (await safe(p.extra)) || []) add(e.key, e.icon, e.title, e.text, e.level);
+
   const inbox = await safe(p.inbox);
   if (inbox && inbox.count) add('inbox', '📥', 'Waiting for you', `${inbox.count} thing${inbox.count === 1 ? '' : 's'} sent to your phone: ${inbox.names.slice(0, 3).join(', ')}`);
 

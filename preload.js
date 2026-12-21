@@ -43,7 +43,7 @@ contextBridge.exposeInMainWorld('violet', {
   },
   labs: {
     call: (name, action, body) => ipcRenderer.invoke('labs', name, action, body),
-    on: (channel, cb) => ['games:changed', 'net:changed', 'mesh:changed', 'prints:changed', 'snake:changed'].includes(channel) ? listen(channel, cb) : () => {}
+    on: (channel, cb) => ['games:changed', 'net:changed', 'mesh:changed', 'prints:changed', 'snake:changed', 'security:changed', 'health:changed', 'gametime:changed', 'deals:changed', 'home:changed'].includes(channel) ? listen(channel, cb) : () => {}
   },
   printer: {
     status: () => ipcRenderer.invoke('printer:status'),
