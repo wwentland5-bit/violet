@@ -516,7 +516,7 @@ function displayText(raw) {
     .replace(/<violet_computer\b[^>]*(\/>|>[\s\S]*?<\/violet_computer>)/gi, '')
     .replace(/<violet_progress\b[^>]*>[\s\S]*?<\/violet_progress>/gi, '')                   // Violet's hidden plan (progress bar)
     .replace(/<violet_suggest>[\s\S]*?<\/violet_suggest>/gi, '')                                // follow-up buttons (shown under the answer)
-    .replace(/<(violet_reminder|violet_call|violet_callme|violet_routine)\b[^>]*(\/>|>[\s\S]*?<\/\1>)/gi, '')
+    .replace(/<(violet_reminder|violet_call|violet_callme|violet_routine|violet_find|violet_send|violet_snake|violet_game|violet_mesh)\b[^>]*(\/>|>[\s\S]*?<\/\1>)/gi, '')
     .replace(/<(remember|forget|violet_(?!file)\w+)\b[\s\S]*$/i, '');   // a hidden tag still streaming in (file changes are handled below)
   t = t.replace(/<violet_file\s+path="([^"]+)"(?:\s+action="(\w+)")?\s*>[\s\S]*?<\/violet_file>/gi,
     (_, p, a) => `\n\n> ${a === 'delete' ? '🗑️' : '📝'} **${p}**: ${a === 'delete' ? 'delete' : 'change'} ready below\n\n`);

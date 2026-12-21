@@ -177,7 +177,8 @@ const DEFAULT_SETTINGS = {
     system: { enabled: false },
     weather: { enabled: false },
     notes: { enabled: false },
-    servers: { enabled: false }
+    servers: { enabled: false },
+    brief: { enabled: false }
   },
   widgetsOnTop: false,     // false = they sit on the desktop behind your windows
   widgetsLocked: false,
@@ -235,6 +236,12 @@ const DEFAULT_SETTINGS = {
   backupPasscodeEnc: '',          // that passcode, encrypted by the OS (safeStorage); never sent anywhere
   printer: { on: false, name: 'P1S', host: '', serial: '', codeEnc: '' },   // Bambu printer (Access Code encrypted like the backup passcode)
   printerAlerts: true,            // tell me when a print finishes, fails or pauses
+  findFolders: [],                // extra folders for Find anything (Desktop/Documents/Downloads/Pictures/Videos/Music are always in)
+  phoneGames: false,              // let my phone start/stop game servers
+  netWatch: true, netDevices: true, netAlerts: true, netSpeedHours: 6,   // network watcher
+  meshOn: false, meshHost: '', meshHttps: false, meshAsk: true, meshAlerts: true,   // Meshtastic node on Wi-Fi
+  clipHistory: true, clipSkipSecrets: true, clipKeep: 50,                 // clipboard history
+  briefOn: false, briefTime: '07:30',                                     // morning brief notification
   lastBackup: null,
   fleetAllow: true,               // my other computers (same Tailscale account) may control this one
   knownComputers: {},             // other Violet computers seen on Tailscale (for wake + "restart the server")
@@ -304,6 +311,8 @@ const { Routines, routinePrompt, ntfyPush, parseSchedule } = require('./routines
 const docker = require('./docker');
 const { Transfer } = require('./transfer');
 let transfer = null;
+const { Labs } = require('./labs');
+let labs = null;   // Tools: find, print log, snake, game servers, network, mesh, clipboard, morning brief
 /** Phone sent something: copy text to the clipboard / tell where the file went */
 function onPhoneSent(item) {
   const icon = path.join(__dirname, 'assets', 'icon.png');
@@ -390,6 +399,7 @@ function startPrinter() {
   printer.on('change', () => { if (Date.now() - lastSent > 1500) { lastSent = Date.now(); send('printer:changed', printerStatus()); } });
   printer.on('transition', ({ from, to, status: st }) => {
     send('printer:changed', printerStatus());
+    if (labs) labs.onPrinterTransition(from, to, st);
     const job = st.job ? `"${st.job}"` : 'Your print';
     if (to === 'FINISH') printerAlert(`${st.name}: print finished`, `${job} is done. ✅`, 'good');
     else if (to === 'FAILED') printerAlert(`${st.name}: print failed`, `${job} stopped at ${st.percent}% (layer ${st.layer}/${st.layers}).`, 'alert');
@@ -442,6 +452,7 @@ function buildInstructions(deep) {
   if (comps) text += '\n\n' + comps;
   text += '\n\n' + PROGRESS_PROMPT + '\n\n' + SUGGEST_PROMPT + '\n\n' + ROUTINE_PROMPT;
   if (settings.printer && settings.printer.on) text += '\n\n' + printerSummary(printerStatus()) + ' (Live status of Wyatt\'s 3D printer: use it if asked about the print. Violet can only watch it, not control it.)';
+  if (labs) text += '\n\n' + labs.promptBlock();
   if (deep) text += DEEP_INSTRUCTIONS;
   return text;
 }
@@ -1101,8 +1112,8 @@ try { phoneChat = JSON.parse(fs.readFileSync(path.join(USER_DIR, 'phone-chat.jso
 /** Remove Violet's action tags so the phone shows/speaks clean text. */
 function stripTags(t) {
   return String(t || '')
-    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer|violet_progress|violet_suggest|violet_routine|violet_card)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer|violet_routine)\b[^>]*\/>/gi, '')
+    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer|violet_progress|violet_suggest|violet_routine|violet_card|violet_find|violet_send|violet_snake|violet_game|violet_mesh)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(remember|forget|violet_widget|violet_reminder|violet_file|violet_call|violet_callme|violet_computer|violet_routine|violet_send|violet_snake|violet_game)\b[^>]*\/>/gi, '')
     .replace(/\n{3,}/g, '\n\n').trim();
 }
 
@@ -1144,6 +1155,14 @@ async function phoneChatImport(hosts) {
 async function runPhoneChat(text, onText, opts = {}) {
   if (!phoneBridge) { phoneBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-phone.json') }); phoneBridge.guardFile = bridge.guardFile; }
   if (phoneBridge.busy) return { error: 'Violet is still answering your last message.' };
+  // "Brief me" / "good morning" (also from the watch): answered right away, no AI needed
+  if (labs && labs.isBrief(text) && !(opts.images && opts.images.length)) {
+    const b = await labs.brief();
+    onText(b.text);
+    phoneChat.messages = [...(phoneChat.messages || []), { role: 'user', text, at: Date.now() }, { role: 'assistant', text: b.text, at: Date.now() }].slice(-60);
+    try { fs.writeFileSync(PHONE_CHAT_FILE(), JSON.stringify(phoneChat)); } catch { /* best effort */ }
+    return { text: b.text, error: null, cards: [], suggest: [] };
+  }
   phoneBridge.sessionId = phoneChat.sessionId || null;
   // Chat copied from another computer: this AI hasn't seen it, so hand it the recent part once
   const earlier = chatFollow.earlierContext(phoneChat);
@@ -1398,7 +1417,7 @@ function computersBlock() {
 const COMPUTER_RE = /<violet_computer\b([^>]*)>([\s\S]*?)<\/violet_computer>|<violet_computer\b([^>]*)\/>/gi;
 /** Run the computer actions a reply asked for; returns the sentences to show. */
 async function applyComputerTags(text, onStatus) {
-  const lines = [];
+  const lines = labs ? await labs.applyTags(text).catch((err) => [`(${err.message})`]) : [];
   const found = [...String(text || '').matchAll(COMPUTER_RE)].slice(0, 4);
   for (const m of found) {
     const attrs = m[1] || m[3] || '';
@@ -1557,6 +1576,24 @@ function runRoutineAI(r) {
   routineQueue = job.catch(() => {});
   return job;
 }
+/** "Ask Violet over the mesh": short answer, web search allowed, same queue as routines */
+function askFromMesh(question, who) {
+  const job = routineQueue.then(async () => {
+    if (!routineBridge) { routineBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-routines.json') }); routineBridge.guardFile = bridge.guardFile; }
+    routineBridge.sessionId = null;
+    const instructions = buildInstructions(false) + `\n\nThe user (${who}) is asking over a Meshtastic radio mesh, probably with no internet on their side. ` +
+      'Answer in plain text, under 400 characters, no markdown, no links, no hidden tags. Be direct and useful.';
+    const pid = progress.start('Mesh: ' + question, 'routine');
+    const res = await routineBridge.run({ input: `<violet_instructions>\n${instructions}\n</violet_instructions>\n\n${question}`,
+      model: settings.normalModel, allowedTools: settings.allowWebSearch ? ['WebSearch', 'WebFetch'] : [], addDirs: [], onText: (t) => progress.text(pid, t), onStatus: (s) => progress.step(pid, s) })
+      .catch((err) => ({ text: '', error: err.message }));
+    progress.finish(pid, !!res.text, res.error || '');
+    if (!res.text) throw new Error(res.error || 'no answer');
+    return speakable(stripTags(res.text));
+  });
+  routineQueue = job.catch(() => {});
+  return job;
+}
 /** Tell the user: notification on this computer + their phone (ntfy) */
 function routineNotify(r, title, message, level) {
   try { if (Notification.isSupported()) new Notification({ title: `Violet: ${title}`, body: String(message).slice(0, 240), icon: path.join(__dirname, 'assets', 'icon.png') }).show(); } catch { /* fine */ }
@@ -1648,6 +1685,11 @@ function setupIpc() {
     const addDirs = [];
     if (projects.active) { tools.push('Read', 'Glob', 'Grep'); addDirs.push(...projects.readDirs); }
     chats.addUser(text.trim(), { deep: !!deep, look: !!withScreen, attached: attachedLabel, ...(thumbs.length ? { images: thumbs } : {}) });
+    if (labs && labs.isBrief(text) && !extra) {     // "brief me": instant, no AI needed
+      labs.brief().then((b) => { emit({ type: 'delta', text: b.text.replace(/\n/g, '\n\n') }); emit({ type: 'done' }); send('chats:changed'); },
+        (err) => { emit({ type: 'error', text: err.message }); emit({ type: 'done' }); });
+      return { ok: true };
+    }
     useChatSession();
 
     const instructions = buildInstructions(deep) + (dash ? '\n\n' + dashboard.promptBlock() : '');
@@ -2011,6 +2053,9 @@ function setupIpc() {
     if (widgetKeys.some(k => k in patch)) widgets.sync();
     if (['weatherCity', 'weatherUnits'].some(k => k in patch)) { widgets.geo = null; widgets.refresh('weather'); }
     if ('servers' in patch) widgets.refresh('servers');
+    if (labs && ['meshOn', 'meshHost', 'meshHttps'].some(k => k in patch)) labs.mesh.start();
+    if (labs && 'findFolders' in patch) labs.finder.rebuild().catch(() => {});
+    if (labs && ['netWatch', 'netDevices'].some(k => k in patch)) labs.net.scan().catch(() => {});
     if ('size' in patch) {
       const { width, height } = getSize();
       win.setResizable(true);       // setSize is ignored on non-resizable windows on some setups
@@ -2061,6 +2106,12 @@ function setupIpc() {
     try { return { ok: true, design: designGuide.parseDesign(text) }; } catch (err) { return { ok: false, error: err.message }; }
   });
 
+  // ---- Tools (find, print log, snake, game servers, network, mesh, clipboard, brief) ----
+  ipcMain.handle('labs', async (_e, name, action, body) => {
+    if (!labs) return { ok: false, error: 'Still starting…' };
+    try { return { ok: true, ...(await labs.desktopApi(String(name), String(action), body || {})) }; } catch (err) { return { ok: false, error: err.message }; }
+  });
+
   // ---- Health check ----
   const health = require('./health');
   let lastHealth = null;
@@ -2088,7 +2139,7 @@ function setupIpc() {
       runTailscale, phonePort: () => (phone && phone.port) || 0,
       voiceStatus: () => voice.status(), input, stats: statsMod,
       fleetList: async () => { try { return await fleet.list(); } catch { return []; } },
-      wakeInfo, systemPreferences, adblock: () => (adblock ? adblock.status() : null), printer: () => printerStatus(), recentErrors: () => recentErrors
+      wakeInfo, systemPreferences, adblock: () => (adblock ? adblock.status() : null), printer: () => printerStatus(), labs: () => labs, recentErrors: () => recentErrors
     });
     return lastHealth;
   });
@@ -2309,6 +2360,7 @@ if (!app.requestSingleInstanceLock()) {
     phone = new PhoneServer({
       progress,
       printerApi: () => printerStatus(),
+      labsApi: () => labs,
       transferApi: {
         text: (t) => transfer.receiveText(t),
         file: (req, name) => transfer.receiveFile(req, name),
@@ -2403,6 +2455,18 @@ if (!app.requestSingleInstanceLock()) {
     startRemoteServers(); // phone app + call webhooks, if you turned them on
     startPrinter();
     transfer = new Transfer({ inboxDir: path.join(app.getPath('downloads'), 'Violet'), stateFile: path.join(USER_DIR, 'transfer.json'), onReceived: onPhoneSent, onOutbox: onSentToPhone });
+    labs = new Labs({
+      userDir: USER_DIR, documentsDir: app.getPath('documents'), getSettings: () => settings, saveSettings, send,
+      notify: (title, message, level) => {
+        try { if (Notification.isSupported()) new Notification({ title: `Violet: ${title}`, body: String(message).slice(0, 240), icon: path.join(__dirname, 'assets', 'icon.png') }).show(); } catch { /* fine */ }
+        if (settings.ntfyTopic) ntfyPush(settings.ntfyServer, settings.ntfyTopic, title, message, { priority: level === 'alert' ? 4 : 3, tags: [level === 'alert' ? 'warning' : 'sparkles'] }).catch((err) => logError('Phone notification (ntfy)', err));
+      },
+      clipboard, docker, transfer: () => transfer, fleet, reminders: () => reminders, widgets: () => widgets, printerStatus, stats: statsMod,
+      runAI: askFromMesh,
+      reveal: (p) => shell.showItemInFolder(p),
+      pickFolder: async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); return r.canceled ? '' : r.filePaths[0]; }
+    });
+    labs.start();
     cardBook = new Cards({ file: path.join(USER_DIR, 'cards.json'), csvFile: path.join(app.getPath('documents'), 'Violet', 'Card collection.csv') });
     routines = new Routines({ file: path.join(USER_DIR, 'routines.json'), runAI: runRoutineAI, notify: routineNotify, onChange: (list) => send('routines:changed', list) });
     routines.start();
@@ -2444,7 +2508,8 @@ if (!app.requestSingleInstanceLock()) {
       userDir: USER_DIR,
       getSettings: () => settings,
       saveSettings,
-      getTheme: getActiveTheme
+      getTheme: getActiveTheme,
+      getBrief: () => labs ? labs.brief() : null
     });
 
     setupIpc();

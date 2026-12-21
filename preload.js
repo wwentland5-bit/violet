@@ -41,6 +41,10 @@ contextBridge.exposeInMainWorld('violet', {
     pathFor: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
     onChange: (cb) => ipcRenderer.on('transfer:changed', () => cb())
   },
+  labs: {
+    call: (name, action, body) => ipcRenderer.invoke('labs', name, action, body),
+    on: (channel, cb) => ['games:changed', 'net:changed', 'mesh:changed', 'prints:changed', 'snake:changed'].includes(channel) ? listen(channel, cb) : () => {}
+  },
   printer: {
     status: () => ipcRenderer.invoke('printer:status'),
     save: (cfg) => ipcRenderer.invoke('printer:save', cfg),

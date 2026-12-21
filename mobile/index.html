@@ -193,6 +193,7 @@
       <button data-tab="pz" role="tab" aria-selected="false">Personalize</button>
     </div>
     <div class="sheet-body" id="cc-panel">
+      <div class="mb-card" id="mb-card" hidden><b id="mb-hello"></b><div id="mb-list"></div></div>
       <div class="cc-pc"><b id="cc-pc-name">Your computer</b><span id="cc-pc-sub">Loading…</span></div>
       <div class="cc-stats" id="cc-stats" hidden></div>
 
@@ -246,7 +247,38 @@
           <div class="pp-top"><b id="pp-state">—</b><span id="pp-job"></span></div>
           <div class="sx-progress pp-bar"><i id="pp-bar"></i><span id="pp-pct"></span></div>
           <div class="x-sub" id="pp-meta"></div>
+          <div class="mt-spools" id="pp-spools"></div>
+          <div class="x-sub" id="pp-log"></div>
         </div>
+      </div>
+
+      <h3>Find anything</h3>
+      <form class="x-mem-add" id="mf-form"><input id="mf-q" placeholder="File name on any of your computers" autocomplete="off" enterkeyhint="search"><button type="submit">Find</button></form>
+      <div id="mf-results"></div>
+
+      <div id="ms-wrap" hidden>
+        <h3 id="ms-title">Snake</h3>
+        <div class="pp-card">
+          <div class="x-sub" id="ms-status"></div>
+          <div class="cc-row mt-grid4">
+            <button class="cc-btn" data-ms="feed">Fed</button><button class="cc-btn" data-ms="refused">Refused</button>
+            <button class="cc-btn" data-ms="shed">Shed</button><button class="cc-btn" data-ms="weight">Weight</button>
+          </div>
+          <div class="x-sub" id="ms-notes"></div>
+        </div>
+      </div>
+
+      <div id="mg-wrap" hidden><h3>Game servers</h3><div id="mg-list"></div></div>
+
+      <h3>Clipboard history</h3>
+      <div id="mc-list"></div>
+
+      <div id="mn-wrap" hidden><h3>Network</h3><div class="pp-card" id="mn-card"></div></div>
+
+      <div id="mm-wrap" hidden>
+        <h3>Mesh</h3>
+        <div class="mt-msgs" id="mm-msgs"></div>
+        <form class="x-mem-add" id="mm-form"><input id="mm-text" maxlength="200" placeholder="Message to everyone on the mesh" autocomplete="off"><button type="submit">Send</button></form>
       </div>
 
       <h3>Send to computer</h3>
@@ -356,6 +388,7 @@
   <script src="msg-actions.js"></script>
   <script src="extras.js"></script>
   <script src="send.js"></script>
+  <script src="tools.js"></script>
   <script src="hud-reactor.js"></script>
   <script src="hud.js"></script>
   <script src="design.js"></script>

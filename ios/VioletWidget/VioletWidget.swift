@@ -48,6 +48,7 @@ struct VioletEntry: TimelineEntry {
     let shared: Bool          // false = no App Group data (signer dropped it)
     var task: TaskInfo? = nil
     var words: Bool = true    // Personalize → Task progress: "Bar only" hides the words
+    var brief: String = ""    // morning brief line from the computer, like "58°F ☀️ · 2 reminders"
 }
 
 struct Provider: TimelineProvider {
@@ -90,6 +91,7 @@ struct Provider: TimelineProvider {
         let session = URLSession(configuration: cfg)
         var results = Array(repeating: false, count: list.count)
         var tasks = Array<TaskInfo?>(repeating: nil, count: list.count)
+        var briefs = Array<String>(repeating: "", count: list.count)
         let lock = NSLock()
         let g = DispatchGroup()
         for (i, c) in list.prefix(4).enumerated() {
@@ -104,7 +106,7 @@ struct Provider: TimelineProvider {
             session.dataTask(with: base.appendingPathComponent("api/progress")) { data, resp, _ in
                 if (resp as? HTTPURLResponse)?.statusCode == 200, let data,
                    let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-                    lock.lock(); tasks[i] = TaskInfo.from(j, computer: c.name); lock.unlock()
+                    lock.lock(); tasks[i] = TaskInfo.from(j, computer: c.name); briefs[i] = j["brief"] as? String ?? ""; lock.unlock()
                 }
                 g.leave()
             }.resume()
@@ -115,7 +117,8 @@ struct Provider: TimelineProvider {
                 ?? (appTask?.active == true ? appTask : nil)
                 ?? found.filter { $0.recentlyDone }.max(by: { ($0.finishedAt ?? .distantPast) < ($1.finishedAt ?? .distantPast) })
                 ?? (appTask?.recentlyDone == true ? appTask : nil)
-            done(VioletEntry(date: Date(), computers: list.prefix(4).enumerated().map { ($0.element.name, results[$0.offset]) }, timer: timer, shared: true, task: task, words: words))
+            done(VioletEntry(date: Date(), computers: list.prefix(4).enumerated().map { ($0.element.name, results[$0.offset]) }, timer: timer, shared: true, task: task, words: words,
+                             brief: briefs.first(where: { !$0.isEmpty }) ?? ""))
         }
     }
 }
@@ -208,7 +211,7 @@ struct VioletWidgetView: View {
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 2) {
                 Text("Violet").font(.headline)
-                if finished != nil { doneLine } else { Text(onlineText).font(.caption) }
+                if finished != nil { doneLine } else { Text(entry.brief.isEmpty ? onlineText : entry.brief).font(.caption).lineLimit(1) }
                 if let t = entry.timer { Text("⏱ \(t.label) ") + Text(t.endsAt, style: .timer) }
             }.widgetURL(URL(string: "violet://talk"))
         case .systemMedium:
@@ -216,6 +219,7 @@ struct VioletWidgetView: View {
                 talkCircle
                 VStack(alignment: .leading, spacing: 5) {
                     Text(onlineText).font(.subheadline.weight(.semibold))
+                    if !entry.brief.isEmpty { Text(entry.brief).font(.caption).foregroundStyle(accent).lineLimit(1) }
                     ForEach(Array(entry.computers.prefix(3).enumerated()), id: \.offset) { _, c in
                         HStack(spacing: 6) {
                             Circle().fill(c.online ? Color.green : Color.red).frame(width: 7, height: 7)
@@ -236,6 +240,7 @@ struct VioletWidgetView: View {
                 Text(onlineText).font(.caption.weight(.semibold)).lineLimit(1)
                 if finished != nil { doneLine }
                 else if let t = entry.timer { (Text("⏱ ") + Text(t.endsAt, style: .timer)).font(.caption.monospacedDigit()) }
+                else if !entry.brief.isEmpty { Text(entry.brief).font(.caption2).foregroundStyle(accent).lineLimit(2) }
                 else { Text("Tap to talk").font(.caption2).foregroundStyle(.secondary) }
             }.widgetURL(URL(string: "violet://talk"))
         }
@@ -257,7 +262,7 @@ struct VioletWidget: Widget {
                 .containerBackground(for: .widget) { Color(red: 0.06, green: 0.05, blue: 0.11) }
         }
         .configurationDisplayName("Violet")
-        .description("See what Violet is working on, tap to talk, which computers are online, and your timer.")
+        .description("See what Violet is working on, your morning brief, tap to talk, which computers are online, and your timer.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
     }
 }

@@ -129,6 +129,8 @@ async function runHealthCheck(d) {
     const pr = d.printer ? d.printer() : null;
     if (pr && pr.on) add('Power', '3D printer', pr.connected ? 'ok' : 'fail',
       pr.connected ? `${pr.name}: ${pr.stateText}${pr.printing ? ` ${pr.percent}%, ${pr.minutesLeft} min left` : ''}.` : `${pr.name} not connected: ${pr.error || 'trying…'}`, pr.connected ? null : { id: 'open-phone', label: 'Open printer settings' });
+    const L = d.labs ? d.labs() : null;
+    if (L) for (const [n, lvl, t] of L.health()) add('Tools', n, lvl, t);
     if (s.serverMode) add('Power', 'Server mode', 'ok', 'On: starts with the computer and stays awake. Make sure it signs in by itself.');
     const st = await d.stats.read();
     if (st.disk) add('Power', 'Free disk space', st.disk.freeGB < 10 ? 'fail' : st.disk.freeGB < 30 ? 'warn' : 'ok', `${Math.round(st.disk.freeGB)} GB free of ${Math.round(st.disk.totalGB)} GB.`);

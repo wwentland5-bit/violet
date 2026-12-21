@@ -211,6 +211,7 @@
         <button class="tab" data-tab="voice">Voice</button>
         <button class="tab" data-tab="brain">Brain</button>
         <button class="tab" data-tab="phone">Phone &amp; calls</button>
+        <button class="tab" data-tab="tools">Tools</button>
         <button class="tab" data-tab="general">General</button>
       </div>
 
@@ -312,6 +313,7 @@
         <label class="toggle"><input type="checkbox" data-widget="weather"><span>Weather</span></label>
         <label class="toggle"><input type="checkbox" data-widget="notes"><span>Notes</span></label>
         <label class="toggle"><input type="checkbox" data-widget="servers"><span>Server status</span></label>
+        <label class="toggle"><input type="checkbox" data-widget="brief"><span>Morning brief (weather, reminders, prints, network, snake)</span></label>
 
         <h3>Options</h3>
         <label class="toggle"><input type="checkbox" id="set-widgets-ontop"><span>Keep widgets on top of windows</span></label>
@@ -394,6 +396,132 @@
         </label>
         <p class="hint">What Violet says when you wake it. Separate options with | and it picks one at random. {greeting} becomes Good morning, Good afternoon or Good evening.</p>
         <div class="row-buttons"><button class="btn ghost" id="btn-test-wake">Hear it</button></div>
+      </div>
+
+      <div class="tab-panel" data-panel="tools" hidden>
+        <nav class="tl-nav" id="tl-nav">
+          <a href="#tl-brief">Brief</a><a href="#tl-find">Find</a><a href="#tl-clips">Clipboard</a><a href="#tl-prints">Prints</a>
+          <a href="#tl-snake">Snake</a><a href="#tl-games">Game servers</a><a href="#tl-net">Network</a><a href="#tl-mesh">Mesh</a>
+        </nav>
+
+        <section class="tl-sec" id="tl-brief">
+          <h3>Morning brief</h3>
+          <p class="hint">Weather, today's reminders, overnight prints, servers, network, your snake, and anything waiting on your phone, all in one place. Say "brief me" or "good morning" in chat (or on your watch), or check the top of your phone's Control center.</p>
+          <div class="tl-brief" id="tl-brief-box">Loading…</div>
+          <div class="tl-row">
+            <label class="toggle"><input type="checkbox" id="tl-brief-on"><span>Send it as a notification every day at</span></label>
+            <input type="time" id="tl-brief-time" class="tl-in tl-time">
+            <button class="btn ghost small" id="tl-brief-refresh">Refresh</button>
+          </div>
+          <p class="hint">Turn on the desktop widget in Settings → Widgets → Morning brief.</p>
+        </section>
+
+        <section class="tl-sec" id="tl-find">
+          <h3>Find anything</h3>
+          <p class="hint">Searches file names on this computer and your other Violet computers. Send a match straight to your phone.</p>
+          <div class="tl-row"><input id="tl-find-q" class="tl-in grow" placeholder="A few words of the file name, like cyd case stl" autocomplete="off"><button class="btn small" id="tl-find-go">Search</button></div>
+          <div id="tl-find-results"></div>
+          <details class="tl-more"><summary>Folders Violet searches</summary>
+            <div id="tl-find-folders" class="hint"></div>
+            <div class="tl-row"><button class="btn ghost small" id="tl-find-add">Add a folder…</button><button class="btn ghost small" id="tl-find-reindex">Update the list now</button></div>
+          </details>
+        </section>
+
+        <section class="tl-sec" id="tl-clips">
+          <h3>Clipboard history</h3>
+          <p class="hint">The last things you copied here and on your other Violet computers. Click one to copy it again. Things that look like passwords are skipped.</p>
+          <div class="tl-row">
+            <input id="tl-clip-q" class="tl-in grow" placeholder="Search what you copied" autocomplete="off">
+            <label class="toggle"><input type="checkbox" id="tl-clip-on"><span>Keep history</span></label>
+            <label class="toggle"><input type="checkbox" id="tl-clip-secrets"><span>Skip passwords</span></label>
+            <button class="btn ghost small" id="tl-clip-clear">Clear</button>
+          </div>
+          <div id="tl-clip-list" class="tl-list"></div>
+        </section>
+
+        <section class="tl-sec" id="tl-prints">
+          <h3>Print log</h3>
+          <p class="hint">Every print your printer reports (set it up in Phone &amp; calls → 3D printer). If you have an AMS, Violet also warns you when a long print starts on a nearly empty spool. Bambu only knows how much is left on Bambu spools.</p>
+          <div class="tl-stats" id="tl-print-stats"></div>
+          <div id="tl-spools" class="tl-spools"></div>
+          <div id="tl-print-list" class="tl-list"></div>
+          <div class="tl-row"><button class="btn ghost small" id="tl-print-export">Export to a spreadsheet (CSV)</button></div>
+        </section>
+
+        <section class="tl-sec" id="tl-snake">
+          <h3>Snake care</h3>
+          <div class="tl-row">
+            <label class="tl-field">Name <input id="tl-sn-name" class="tl-in"></label>
+            <label class="tl-field">Feed every <input id="tl-sn-every" type="number" min="1" max="60" class="tl-in tl-num"> days</label>
+            <label class="toggle"><input type="checkbox" id="tl-sn-remind"><span>Remind me on feeding day</span></label>
+          </div>
+          <div class="tl-snake-status" id="tl-sn-status"></div>
+          <div class="tl-row tl-quick">
+            <button class="btn small" data-sn="feed">Fed</button>
+            <button class="btn ghost small" data-sn="refused">Refused</button>
+            <button class="btn ghost small" data-sn="shed">Shed</button>
+            <button class="btn ghost small" data-sn="clean">Cleaned</button>
+            <input id="tl-sn-food" class="tl-in" placeholder="Food (optional), like small mouse">
+            <input id="tl-sn-grams" class="tl-in tl-num" placeholder="Grams"><button class="btn ghost small" data-sn="weight">Log weight</button>
+          </div>
+          <canvas id="tl-sn-chart" class="tl-chart" width="640" height="120" hidden></canvas>
+          <div id="tl-sn-list" class="tl-list"></div>
+          <p class="hint">Tell Violet in chat too: "I fed Kiwi a small mouse" or "Kiwi weighs 412 grams".</p>
+        </section>
+
+        <section class="tl-sec" id="tl-games">
+          <h3>Game servers</h3>
+          <p class="hint">Start and stop Minecraft (vanilla or modded, like Create) and Rust servers here or from your phone. Violet stops them cleanly (saving the world), restarts them if they crash, and shows who's online.</p>
+          <div id="tl-game-list"></div>
+          <label class="toggle"><input type="checkbox" id="tl-game-phone"><span>Let my phone start and stop game servers</span></label>
+          <details class="tl-more" id="tl-game-add"><summary>Add a server</summary>
+            <div class="tl-form">
+              <label class="tl-field">Name <input id="tg-name" class="tl-in" placeholder="Create SMP"></label>
+              <label class="tl-field">Game <select id="tg-kind" class="tl-in"><option value="minecraft">Minecraft</option><option value="rust">Rust</option><option value="other">Other</option></select></label>
+              <label class="tl-field">How it runs <select id="tg-mode" class="tl-in"><option value="command">Violet runs it (a command)</option><option value="docker">Docker container</option><option value="watch">Runs somewhere else (watch only)</option></select></label>
+              <label class="tl-field tg-cmd">Server folder <span class="tl-row"><input id="tg-folder" class="tl-in grow"><button class="btn ghost small" id="tg-pick">Choose…</button></span></label>
+              <label class="tl-field tg-cmd">Start command <input id="tg-command" class="tl-in" placeholder="run.bat   or   java -Xmx8G -jar server.jar nogui"></label>
+              <label class="tl-field tg-docker">Container name <input id="tg-container" class="tl-in" placeholder="minecraft"></label>
+              <label class="tl-field">Address <input id="tg-host" class="tl-in" value="127.0.0.1"></label>
+              <label class="tl-field">Game port <input id="tg-port" class="tl-in tl-num" placeholder="25565"></label>
+              <label class="tl-field tg-rust">Query port <input id="tg-qport" class="tl-in tl-num" placeholder="server.queryport"></label>
+              <label class="tl-field">World folder to back up <input id="tg-world" class="tl-in" placeholder="…\world (optional)"></label>
+              <label class="toggle"><input type="checkbox" id="tg-restart" checked><span>Restart if it crashes</span></label>
+              <label class="toggle"><input type="checkbox" id="tg-autostart"><span>Start when Violet starts</span></label>
+              <label class="toggle"><input type="checkbox" id="tg-backup"><span>Back up the world before each start</span></label>
+              <div class="tl-row"><button class="btn small" id="tg-save">Add server</button><span class="hint" id="tg-msg"></span></div>
+              <p class="hint">Common mistake: for modded servers use the start script that came with the pack (run.bat / run.sh), not server.jar, or the mods won't load.</p>
+            </div>
+          </details>
+        </section>
+
+        <section class="tl-sec" id="tl-net">
+          <h3>Network</h3>
+          <div class="tl-stats" id="tl-net-stats"></div>
+          <div class="tl-row">
+            <button class="btn ghost small" id="tl-net-speed">Run a speed test</button>
+            <button class="btn ghost small" id="tl-net-scan">Scan for devices</button>
+            <label class="toggle"><input type="checkbox" id="tl-net-on"><span>Watch my internet and network</span></label>
+            <label class="toggle"><input type="checkbox" id="tl-net-alerts"><span>Alert me about new devices</span></label>
+          </div>
+          <div id="tl-net-devices" class="tl-list"></div>
+          <p class="hint">Phones and tablets often use a "private" Wi-Fi address that can change, so the same phone may show up as new once. Mark devices you know as yours.</p>
+        </section>
+
+        <section class="tl-sec" id="tl-mesh">
+          <h3>Meshtastic</h3>
+          <p class="hint">Connect a Meshtastic node that's on your Wi-Fi (like a Heltec V4: in the Meshtastic app, turn on Wi-Fi under Network). Read and send mesh messages here and on your phone. Nodes you mark as yours can ask Violet questions over the mesh by sending it a direct message.</p>
+          <div class="tl-row">
+            <label class="toggle"><input type="checkbox" id="tl-mesh-on"><span>Connect</span></label>
+            <input id="tl-mesh-host" class="tl-in" placeholder="Node IP, like 192.168.1.60">
+            <label class="toggle"><input type="checkbox" id="tl-mesh-ask"><span>My nodes can ask Violet</span></label>
+            <span class="hint" id="tl-mesh-state"></span>
+          </div>
+          <div id="tl-mesh-msgs" class="tl-msgs"></div>
+          <div class="tl-row"><select id="tl-mesh-to" class="tl-in"><option value="all">Everyone (primary channel)</option></select><input id="tl-mesh-text" class="tl-in grow" maxlength="200" placeholder="Message (200 characters max)"><button class="btn small" id="tl-mesh-send">Send</button></div>
+          <details class="tl-more"><summary>Nodes heard</summary><div id="tl-mesh-nodes" class="tl-list"></div></details>
+          <p class="hint">Heads-up: the node's web connection handles one app at a time, so close the Meshtastic web client while Violet is connected.</p>
+        </section>
       </div>
 
       <div class="tab-panel" data-panel="general" hidden>
@@ -976,6 +1104,7 @@
   <script src="routines.js"></script>
   <script src="transfer.js"></script>
   <script src="printer.js"></script>
+  <script src="tools.js"></script>
   <script src="health.js"></script>
 </body>
 </html>

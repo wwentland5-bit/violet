@@ -77,3 +77,9 @@ button { cursor: pointer; }
 .srv .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .srv .ms { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .srv-foot { margin-top: 6px; font-size: 10.5px; color: var(--muted); }
+
+/* Morning brief */
+.brief-hello { font-weight: 600; margin-bottom: 6px; }
+.brief-list { display: grid; gap: 6px; overflow: auto; max-height: 230px; }
+.brief-row { display: grid; grid-template-columns: 20px 1fr; gap: 6px; font-size: 12px; line-height: 1.35; }
+.brief-row.alert .brief-text { color: #f5c26b; }

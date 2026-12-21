@@ -109,6 +109,7 @@
       if (openSheet) { items.forEach((i) => seen.add(i.id)); localStorage.setItem('violet.sx.seen', JSON.stringify([...seen].slice(-200))); }
     } catch { /* computer offline */ }
   }
+  window.VioletSend = { check };
   $('sx-banner').addEventListener('click', () => { $('sx-banner').hidden = true; const o = $('btn-personalize'); if (o) o.click(); });
   const open = $('btn-personalize');
   if (open) open.addEventListener('click', () => { $('sx-banner').hidden = true; check(true); });

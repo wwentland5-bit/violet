@@ -3,7 +3,7 @@
 // ============================================================
 const $ = (id) => document.getElementById(id);
 const body = $('body');
-const LABELS = { clock: 'Clock', system: 'System', weather: 'Weather', notes: 'Notes', servers: 'Servers' };
+const LABELS = { clock: 'Clock', system: 'System', weather: 'Weather', notes: 'Notes', servers: 'Servers', brief: 'Morning brief' };
 let type = null;
 let options = { locked: false, clock24h: false };
 
@@ -109,7 +109,22 @@ function renderServers(d) {
   body.append(list, el('div', 'srv-foot', `${up}/${d.items.length} up · checked ${new Date(d.checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`));
 }
 
-const RENDER = { system: renderSystem, weather: renderWeather, servers: renderServers };
+// ---------- Morning brief ----------
+function renderBrief(d) {
+  if (!d) { errorView('Loading…'); return; }
+  if (!d.ok) { errorView(d.error); return; }
+  body.innerHTML = '';
+  const list = el('div', 'brief-list');
+  if (!d.sections.length) list.append(el('div', 'brief-row', 'Nothing needs you right now.'));
+  for (const s of d.sections) {
+    const row = el('div', 'brief-row' + (s.level === 'alert' ? ' alert' : ''));
+    row.append(el('span', 'brief-icon', s.icon), el('span', 'brief-text', s.text));
+    list.append(row);
+  }
+  body.append(el('div', 'brief-hello', d.hello), list);
+}
+
+const RENDER = { system: renderSystem, weather: renderWeather, servers: renderServers, brief: renderBrief };
 
 // ---------- Drag the widget window ----------
 // Pointer capture keeps the moves coming even when the pointer leaves the
@@ -148,7 +163,7 @@ async function init() {
   $('label').textContent = LABELS[type] || type;
   window.applyThemeColors(d.theme);
   applyOptions(d.options);
-  $('btn-refresh').hidden = !['weather', 'servers'].includes(type);
+  $('btn-refresh').hidden = !['weather', 'servers', 'brief'].includes(type);
 
   if (type === 'clock') startClock();
   else if (type === 'notes') startNotes(d.notes);

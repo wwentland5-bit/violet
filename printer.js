@@ -37,6 +37,38 @@ function readPackets(buf) {
   return { packets: out, rest: buf.subarray(i) };
 }
 
+/** Merge a partial AMS report into what we have (units and trays matched by id) */
+function mergeAms(old, upd) {
+  const out = { ...(old || {}), ...upd };
+  if (Array.isArray(upd.ams)) {
+    const units = new Map(((old && old.ams) || []).map(u => [String(u.id), u]));
+    for (const u of upd.ams) {
+      const prev = units.get(String(u.id)) || {};
+      const trays = new Map((prev.tray || []).map(t => [String(t.id), t]));
+      for (const t of (u.tray || [])) trays.set(String(t.id), { ...(trays.get(String(t.id)) || {}), ...t });
+      units.set(String(u.id), { ...prev, ...u, tray: [...trays.values()] });
+    }
+    out.ams = [...units.values()];
+  }
+  return out;
+}
+const color = (c) => (c && /^[0-9a-f]{6}/i.test(c)) ? '#' + c.slice(0, 6) : '';
+/** Spools: AMS slots (with % left when the printer knows it) + the external spool */
+function spools(state) {
+  const out = [];
+  const a = state.ams || {};
+  const now = a.tray_now != null ? String(a.tray_now) : '';
+  for (const u of (a.ams || [])) for (const t of (u.tray || [])) {
+    if (!t.tray_type) continue;
+    const slot = Number(u.id) * 4 + Number(t.id);
+    out.push({ slot: slot + 1, unit: Number(u.id) + 1, type: t.tray_type, name: t.tray_sub_brands || t.tray_type, color: color(t.tray_color),
+      remain: Number(t.remain) > 0 ? Number(t.remain) : null, active: now === String(slot) });
+  }
+  const v = state.vt_tray;
+  if (v && v.tray_type) out.push({ slot: 'ext', unit: 0, type: v.tray_type, name: v.tray_sub_brands || v.tray_type, color: color(v.tray_color), remain: Number(v.remain) > 0 ? Number(v.remain) : null, active: now === '254' || !(a.ams || []).length });
+  return out;
+}
+
 const STATE_WORDS = { IDLE: 'Idle', PREPARE: 'Getting ready', RUNNING: 'Printing', PAUSE: 'Paused', FINISH: 'Finished', FAILED: 'Failed', SLICING: 'Slicing' };
 
 class BambuPrinter extends EventEmitter {
@@ -113,7 +145,10 @@ class BambuPrinter extends EventEmitter {
   onReport(msg) {
     if (!msg || !msg.print) return;
     const before = this.state.gcode_state;
-    Object.assign(this.state, msg.print);
+    const { ams, vt_tray, ...rest } = msg.print;
+    Object.assign(this.state, rest);
+    if (ams) this.state.ams = mergeAms(this.state.ams, ams);         // P1 series sends only what changed
+    if (vt_tray) this.state.vt_tray = { ...(this.state.vt_tray || {}), ...vt_tray };
     this.lastSeen = Date.now();
     const now = this.state.gcode_state;
     if (before && now && before !== now) this.emit('transition', { from: before, to: now, status: this.status() });
@@ -133,7 +168,8 @@ class BambuPrinter extends EventEmitter {
       layer: Number(s.layer_num ?? 0), layers: Number(s.total_layer_num ?? 0),
       nozzle: s.nozzle_temper != null ? Math.round(s.nozzle_temper) : null, nozzleTarget: s.nozzle_target_temper != null ? Math.round(s.nozzle_target_temper) : null,
       bed: s.bed_temper != null ? Math.round(s.bed_temper) : null, bedTarget: s.bed_target_temper != null ? Math.round(s.bed_target_temper) : null,
-      errorCode: s.print_error || 0, lastSeen: this.lastSeen
+      errorCode: s.print_error || 0, lastSeen: this.lastSeen,
+      spools: spools(s)
     };
   }
 }
@@ -146,4 +182,4 @@ function summary(st) {
   return `3D printer (${st.name}): ${st.stateText}${st.job ? ` (last job "${st.job}")` : ''}.`;
 }
 
-module.exports = { BambuPrinter, summary, readPackets, connectPacket, subscribePacket, publishPacket };
+module.exports = { BambuPrinter, summary, mergeAms, spools, readPackets, connectPacket, subscribePacket, publishPacket };

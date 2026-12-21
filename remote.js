@@ -246,7 +246,34 @@ class PhoneServer {
     // so they're let in by Tailscale identity: only my own devices) -----
     if (p === '/api/progress' && req.method === 'GET') {
       if (!this.device(req) && !(await this.sameAccount(req))) return this.json(res, 401, { error: 'Not paired.' });
-      return this.json(res, 200, this.progress ? this.progress.snapshot() : { active: false, last: null });   // newest task, phone or computer
+      const L = this.labsApi && this.labsApi();
+      return this.json(res, 200, { ...(this.progress ? this.progress.snapshot() : { active: false, last: null }), brief: L ? L.briefLine() : '' });   // newest task, phone or computer
+    }
+    // ----- Tools: find, clipboard, snake, game servers, network, mesh, print log, morning brief -----
+    if (p.startsWith('/api/x/')) {
+      if (!this.device(req) && !(await this.sameAccount(req))) return this.json(res, 401, { error: 'Not paired.' });
+      const L = this.labsApi && this.labsApi();
+      if (!L) return this.json(res, 503, { error: 'Violet is still starting.' });
+      try {
+        const body = req.method === 'POST' ? await this.readJson(req, 100000) : null;
+        return this.json(res, 200, await L.xApi(p.slice(7), req.method, url.searchParams, body));
+      } catch (err) { return this.json(res, err.status || 400, { error: err.message }); }
+    }
+    // ----- My other computers (same Tailscale account): search files / clipboard here -----
+    if (p.startsWith('/api/xpeer/')) {
+      if (!(await this.sameAccount(req))) return this.json(res, 401, { error: 'Only your own computers can use this.' });
+      const L = this.labsApi && this.labsApi();
+      if (!L) return this.json(res, 503, { error: 'Violet is still starting.' });
+      try {
+        if (p === '/api/xpeer/file') {
+          const f = L.peerFile(url.searchParams.get('path'));
+          if (!f) return this.json(res, 404, { error: 'Not shared.' });
+          const st = fs.statSync(f);
+          res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': st.size });
+          return fs.createReadStream(f).pipe(res);
+        }
+        return this.json(res, 200, await L.peerApi(p.slice(11), url.searchParams));
+      } catch (err) { return this.json(res, err.status || 400, { error: err.message }); }
     }
     // ----- 3D printer status (read only) -----
     if (p === '/api/printer' && req.method === 'GET') {
