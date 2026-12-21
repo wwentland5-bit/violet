@@ -14,6 +14,14 @@
       "tintColor": "#B388FF",
       "versions": [
         {
+          "version": "1.15.0",
+          "date": "2026-12-21T22:06:51Z",
+          "localizedDescription": "Photo backup: new photos and videos copy to your computer over home Wi-Fi.",
+          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.15.0/Violet-1.15.0-unsigned.ipa",
+          "size": 926406,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "1.14.0",
           "date": "2026-12-21T18:27:03Z",
           "localizedDescription": "Your morning brief on the Violet widget (weather, reminders, prints).",
@@ -84,14 +92,6 @@
           "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.9.0/Violet-1.9.0-unsigned.ipa",
           "size": 709097,
           "minOSVersion": "16.0"
-        },
-        {
-          "version": "1.8.1",
-          "date": "2026-12-18T03:37:14Z",
-          "localizedDescription": "Settings in Offline Violet: tap the gear for read aloud, notes, things saved for your computer, cancel timers and reminders, clear the chat, Apple Intelligence, Face ID, your computers and updates. All without a computer.",
-          "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.8.1/Violet-1.8.1-unsigned.ipa",
-          "size": 618398,
-          "minOSVersion": "16.0"
         }
       ],
       "appPermissions": {
@@ -101,11 +101,11 @@
           "NSCameraUsageDescription": "Take a photo to send to Violet."
         }
       },
-      "version": "1.14.0",
-      "versionDate": "2026-12-21T18:27:03Z",
-      "versionDescription": "Your morning brief on the Violet widget (weather, reminders, prints).",
-      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.14.0/Violet-1.14.0-unsigned.ipa",
-      "size": 911885
+      "version": "1.15.0",
+      "versionDate": "2026-12-21T22:06:51Z",
+      "versionDescription": "Photo backup: new photos and videos copy to your computer over home Wi-Fi.",
+      "downloadURL": "https://github.com/wwentland5-bit/violet/releases/download/ios-v1.15.0/Violet-1.15.0-unsigned.ipa",
+      "size": 926406
     }
   ],
   "news": [],
