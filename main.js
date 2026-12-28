@@ -246,6 +246,7 @@ const DEFAULT_SETTINGS = {
   secrets: {},                    // small keys (VirusTotal), encrypted by the OS with safeStorage
   presence: { on: false, phones: [], arrive: { brief: true, wake: [], games: [], routines: [] }, leave: { stopGames: false, routines: [], awayMode: true } },
   gameTime: true, recapOn: true, photoBackupDir: '', dealLocation: '',
+  localTools: true, searchProvider: 'duckduckgo', searxUrl: '', localToolRounds: 12, hasBraveKey: false,   // local model tools (local-tools.js)
   lastBackup: null,
   fleetAllow: true,               // my other computers (same Tailscale account) may control this one
   knownComputers: {},             // other Violet computers seen on Tailscale (for wake + "restart the server")
@@ -316,6 +317,8 @@ const docker = require('./docker');
 const { Transfer } = require('./transfer');
 let transfer = null;
 const { Labs } = require('./labs');
+const { LocalTools } = require('./local-tools');
+LocalTools.readSecret = (k) => openSecret((settings.secrets || {})[k] || '');   // Brave Search key for the local model's web search
 let labs = null;   // Tools: find, print log, snake, game servers, network, mesh, clipboard, morning brief
 /** Phone sent something: copy text to the clipboard / tell where the file went */
 function onPhoneSent(item) {
@@ -2177,6 +2180,7 @@ function setupIpc() {
       updaterState: () => (updater ? updater.status() : {}),
       claudePath: () => require('./claude').resolveClaudePath(settings.claudePath),
       listLocalModels: (st) => localModelMod.listLocalModels(st),
+      modelCapabilities: (st, name) => localModelMod.modelCapabilities(st, name),
       runTailscale, phonePort: () => (phone && phone.port) || 0,
       voiceStatus: () => voice.status(), input, stats: statsMod,
       fleetList: async () => { try { return await fleet.list(); } catch { return []; } },

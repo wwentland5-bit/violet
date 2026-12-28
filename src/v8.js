@@ -49,6 +49,13 @@
     $('set-local-context').value = String(settings.localContext || 16384);
     $('set-local-key').value = settings.localKey || '';
     $('set-local-fallback').checked = settings.localFallback !== false;
+    $('set-local-tools').checked = settings.localTools !== false;
+    $('set-search-provider').value = settings.searchProvider || 'duckduckgo';
+    $('set-searx-url').value = settings.searxUrl || '';
+    $('set-local-rounds').value = String(settings.localToolRounds || 12);
+    $('set-brave-key').placeholder = settings.hasBraveKey ? 'Saved (type to replace)' : 'Paste your key (saved encrypted)';
+    $('brave-key-row').hidden = $('set-search-provider').value !== 'brave';
+    $('searx-url-row').hidden = $('set-search-provider').value !== 'searxng';
     updateBadge();
   }
 
@@ -110,6 +117,15 @@
     bind('set-local-key', 'localKey');
     bind('set-local-context', 'localContext', Number);
     $('set-local-fallback').addEventListener('change', (e) => saveSettings({ localFallback: e.target.checked }));
+    $('set-local-tools').addEventListener('change', (e) => saveSettings({ localTools: e.target.checked }));
+    $('set-search-provider').addEventListener('change', (e) => { saveSettings({ searchProvider: e.target.value }); $('brave-key-row').hidden = e.target.value !== 'brave'; $('searx-url-row').hidden = e.target.value !== 'searxng'; });
+    $('set-searx-url').addEventListener('change', (e) => saveSettings({ searxUrl: e.target.value.trim() }));
+    $('set-local-rounds').addEventListener('change', (e) => saveSettings({ localToolRounds: Number(e.target.value) }));
+    $('set-brave-key').addEventListener('change', async (e) => {
+      // The key is encrypted on this computer (never kept in plain settings)
+      await window.violet.labs.call('brain', 'brave-key', { key: e.target.value.trim() });
+      e.target.value = ''; e.target.placeholder = 'Saved (type to replace)';
+    });
 
     $('btn-local-find').addEventListener('click', () => findModels(false));
     $('btn-local-test').addEventListener('click', async () => {

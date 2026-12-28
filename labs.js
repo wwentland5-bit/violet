@@ -429,6 +429,7 @@ class Labs {
       case 'prints:export': { const f = path.join(c.documentsDir, 'Violet', 'Print log.csv'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, this.prints.csv()); c.reveal(f); return { file: f }; }
       case 'brief:get': return await this.brief();
       case 'recap:get': return this.recap();
+      case 'brain:brave-key': c.setSecret('brave', String(b.key || '')); { const s = c.getSettings(); s.hasBraveKey = !!String(b.key || '').trim(); c.saveSettings(); } return {};
       case 'missions:list': return this.missions.view();
       case 'missions:create': this.missions.create(b); return this.missions.view();
       case 'missions:stop': this.missions.stopMission(b.id); return this.missions.view();

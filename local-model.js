@@ -12,13 +12,18 @@
 // EngineBridge picks Claude or the local model on every turn from settings,
 // and can fall back to Claude if the local server isn't running.
 //
-// What a local model can't do: Claude Code's tools (web search, reading your
-// project files). Photos and screenshots still work with a vision model
-// (e.g. gemma3): Violet attaches them to the message directly.
+// Tools: the local model gets the same read-only tools Claude gets for each
+// request (Read, Glob, Grep, WebSearch, WebFetch), run by Violet itself
+// (local-tools.js) with the same folder rules and protected places. Models
+// with tool calling (qwen3, llama3.1, gpt-oss, mistral…) use it natively;
+// others get the tools described in the prompt. Photos and screenshots work
+// with a vision model (gemma3, qwen2.5vl): Violet attaches them directly.
 // ============================================================
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { LocalTools, toolSpecs, promptToolsText, parseTextToolCalls, SUPPORTED } = require('./local-tools');
+const { protectedPlaces } = require('./protect');
 
 const CLAUDE_ALIASES = /^(|default|opus|sonnet|haiku|claude[\w.\-[\]]*)$/i;
 const MAX_HISTORY_CHARS = 24000;     // older turns are dropped past this
@@ -47,28 +52,29 @@ function friendly(err, url) {
 
 /** Remove <think>…</think> blocks some models put in the answer text. */
 class ThinkStripper {
-  constructor() { this.inThink = false; this.buf = ''; }
+  /** Also hides other tag pairs, like <tool_call>…</tool_call> for text-mode tools */
+  constructor(open = '<think>', close = '</think>') { this.inThink = false; this.buf = ''; this.open = open; this.close = close; }
   push(text) {
     this.buf += text;
     let out = '';
     for (;;) {
       if (this.inThink) {
-        const end = this.buf.indexOf('</think>');
-        if (end < 0) { this.buf = this.buf.slice(-8); return { out, thinking: true }; }
-        this.buf = this.buf.slice(end + 8).replace(/^\s+/, '');
+        const end = this.buf.indexOf(this.close);
+        if (end < 0) { this.buf = this.buf.slice(-this.close.length); return { out, thinking: true }; }
+        this.buf = this.buf.slice(end + this.close.length).replace(/^\s+/, '');
         this.inThink = false;
       } else {
-        const start = this.buf.indexOf('<think>');
+        const start = this.buf.indexOf(this.open);
         if (start < 0) {
           // keep a possible partial "<thin" at the end for the next chunk
-          const keep = /<t?h?i?n?k?$/.exec(this.buf);
-          const cut = keep ? keep.index : this.buf.length;
+          let cut = this.buf.length;
+          for (let k = Math.min(this.open.length - 1, this.buf.length); k > 0; k--) if (this.open.startsWith(this.buf.slice(-k))) { cut = this.buf.length - k; break; }
           out += this.buf.slice(0, cut);
           this.buf = this.buf.slice(cut);
           return { out, thinking: false };
         }
         out += this.buf.slice(0, start);
-        this.buf = this.buf.slice(start + 7);
+        this.buf = this.buf.slice(start + this.open.length);
         this.inThink = true;
       }
     }
@@ -83,8 +89,9 @@ class LocalBridge {
    * @param {() => object} o.getSettings  localUrl, localModel, localDeepModel, localKey, localContext, deepModel
    * @param {string} [o.historyFile]     where chat histories are kept between restarts
    */
-  constructor({ cwd, getSettings, historyFile }) {
+  constructor({ cwd, getSettings, historyFile, userDir }) {
     this.cwd = cwd;
+    this.userDir = userDir || null;
     this.getSettings = getSettings;
     this.historyFile = historyFile || null;
     this.sessionId = null;
@@ -137,7 +144,7 @@ class LocalBridge {
     return { system, user, images };
   }
 
-  run({ input, model = '', onText = () => {}, onStatus = () => {} }) {
+  run({ input, model = '', allowedTools = [], addDirs = [], onText = () => {}, onStatus = () => {} }) {
     const s = this.getSettings();
     const url = cleanUrl(s.localUrl);
     const kind = apiKind(url);
@@ -152,49 +159,50 @@ class LocalBridge {
     const { system, user, images } = this.parseInput(input);
     if (system) session.system = system; // newest instructions win (memories/reminders change)
 
-    const systemText = (session.system || 'You are Violet, a helpful personal assistant.') +
-      '\n\nYou are running as a LOCAL model on the user\'s PC. You do NOT have Claude Code tools: no web search, ' +
-      'no reading files or folders. If a request needs those, say so briefly and suggest switching Violet\'s brain to Claude. ' +
-      'The special <violet_…> tags described above still work: write them exactly as described.';
+    // Same tools Claude gets for this request (read-only; Violet runs them itself)
+    const toolNames = s.localTools === false ? [] : [...new Set((allowedTools || []).filter(n => SUPPORTED.includes(n)))];
+    const tools = toolNames.length ? new LocalTools({ roots: [...(addDirs || []), this.cwd], places: this.places(), getSettings: this.getSettings, workspace: this.cwd }) : null;
+    const toolLine = toolNames.length
+      ? `\n\nYou are running as a LOCAL model on the user's PC, with these tools: ${toolNames.join(', ')}. Use them whenever the answer depends on files, the web or anything current: don't guess. ` +
+        (addDirs && addDirs.length ? `Folders you may read: ${addDirs.join(', ')}. ` : '') + 'You cannot run commands or change files.'
+      : '\n\nYou are running as a LOCAL model on the user\'s PC. You have no tools for this request (no web search or file reading). If it needs those, say so briefly.';
+    let systemText = (session.system || 'You are Violet, a helpful personal assistant.') + toolLine +
+      '\nThe special <violet_…> tags described above still work: write them exactly as described.';
 
     // History, trimmed from the oldest end to fit
     const history = session.messages.slice();
     let total = history.reduce((n, msg) => n + msg.content.length, 0);
     while (history.length > 2 && total > MAX_HISTORY_CHARS) total -= history.shift().content.length;
 
+    const ctx = Math.max(2048, Number(s.localContext) || 16384);
+    const maxResult = Math.min(24000, Math.max(4000, Math.round(ctx * 1.2)));    // keep one tool result from filling the model's memory
     const controller = this.controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(new Error('The local model took over 5 minutes with no reply.')), 5 * 60 * 1000);
-    const stripper = new ThinkStripper();
+    const timeout = setTimeout(() => controller.abort(new Error('The local model took over 10 minutes.')), (tools ? 10 : 5) * 60 * 1000);
     let fullText = '';
-    const emit = (t) => { if (t) { fullText += t; onText(t); } };
+    let roundText = '';
+    const emit = (t) => { if (t) { if (!roundText && fullText && !/\n\s*$/.test(fullText)) { fullText += '\n\n'; onText('\n\n'); } roundText += t; fullText += t; onText(t); } };
     let sawThinking = false;
     const thinking = () => { if (!sawThinking) { sawThinking = true; onStatus(pick.deep ? 'Thinking deeply…' : 'Thinking…'); } };
 
-    onStatus('Thinking…');
-    const attempt = async (withImages, withThink) => {
+    /** One model call. Streams text out; returns {content, calls:[{id,name,args}]} */
+    const call = async (messages, { withTools, withThink, hideToolText }) => {
+      roundText = '';
+      const stripper = new ThinkStripper();
+      const toolHider = hideToolText ? new ThinkStripper('<tool_call>', '</tool_call>') : null;
+      let raw = '';
+      const out = (t) => { raw += t; emit(toolHider ? toolHider.push(t).out : t); };
       let res;
       if (kind === 'ollama') {
-        const userMsg = { role: 'user', content: user };
-        if (withImages && images.length) userMsg.images = images;
-        const body = {
-          model: pick.name,
-          messages: [{ role: 'system', content: systemText }, ...history, userMsg],
-          stream: true,
-          keep_alive: '30m',
-          options: { num_ctx: Math.max(2048, Number(s.localContext) || 16384) }
-        };
+        const body = { model: pick.name, messages, stream: true, keep_alive: '30m', options: { num_ctx: ctx } };
+        if (withTools) body.tools = toolSpecs(toolNames);
         if (withThink) body.think = true;
         res = await fetch(`${url}/api/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal });
       } else {
-        const content = withImages && images.length
-          ? [{ type: 'text', text: user }, ...images.map(b => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${b}` } }))]
-          : user;
         const headers = { 'Content-Type': 'application/json' };
         if (s.localKey) headers.Authorization = `Bearer ${s.localKey}`;
-        res = await fetch(`${url}/chat/completions`, {
-          method: 'POST', headers, signal: controller.signal,
-          body: JSON.stringify({ model: pick.name, stream: true, messages: [{ role: 'system', content: systemText }, ...history, { role: 'user', content }] })
-        });
+        const body = { model: pick.name, stream: true, messages };
+        if (withTools) body.tools = toolSpecs(toolNames);
+        res = await fetch(`${url}/chat/completions`, { method: 'POST', headers, signal: controller.signal, body: JSON.stringify(body) });
       }
       if (!res.ok) {
         let msg = `${res.status} ${res.statusText}`;
@@ -205,6 +213,8 @@ class LocalBridge {
       const reader = res.body.getReader();
       const dec = new TextDecoder();
       let buf = '';
+      const calls = [];
+      const oaCalls = {};     // OpenAI streams tool calls in pieces, by index
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -220,16 +230,41 @@ class LocalBridge {
           try { j = JSON.parse(line); } catch { continue; }
           if (j.error) throw new Error(j.error.message || j.error);
           let piece = '', think = '';
-          if (kind === 'ollama') { piece = (j.message && j.message.content) || ''; think = (j.message && j.message.thinking) || ''; }
-          else {
+          if (kind === 'ollama') {
+            const m = j.message || {};
+            piece = m.content || ''; think = m.thinking || '';
+            for (const tc of m.tool_calls || []) if (tc.function && tc.function.name) {
+              let a = tc.function.arguments; if (typeof a === 'string') { try { a = JSON.parse(a); } catch { a = {}; } }
+              calls.push({ id: tc.id || '', name: tc.function.name, args: a || {} });
+            }
+          } else {
             const d = (j.choices && j.choices[0] && j.choices[0].delta) || {};
             piece = d.content || ''; think = d.reasoning_content || d.reasoning || '';
+            for (const tc of d.tool_calls || []) {
+              const k = tc.index ?? 0; const cur = oaCalls[k] = oaCalls[k] || { id: '', name: '', args: '' };
+              if (tc.id) cur.id = tc.id; if (tc.function) { if (tc.function.name) cur.name += tc.function.name; if (tc.function.arguments) cur.args += tc.function.arguments; }
+            }
           }
           if (think) thinking();
-          if (piece) { const r = stripper.push(piece); if (r.thinking) thinking(); emit(r.out); }
+          if (piece) { const r = stripper.push(piece); if (r.thinking) thinking(); out(r.out); }
         }
       }
-      emit(stripper.flush());
+      out(stripper.flush());
+      if (toolHider) emit(toolHider.flush());
+      for (const c of Object.values(oaCalls)) if (c.name) { let a = {}; try { a = JSON.parse(c.args || '{}'); } catch { } calls.push({ id: c.id, name: c.name, args: a }); }
+      // Some models write the call as text even with native tools
+      if (!calls.length && /<tool_call>/i.test(raw)) for (const c of parseTextToolCalls(raw)) calls.push({ id: '', name: c.name, args: c.args });
+      return { content: raw, calls };
+    };
+
+    const statusFor = (c) => {
+      const a = c.args || {};
+      if (c.name === 'Read') return `Reading ${path.basename(String(a.file_path || a.path || 'a file'))}…`;
+      if (c.name === 'Glob') return `Looking for ${a.pattern || 'files'}…`;
+      if (c.name === 'Grep') return `Searching files for "${String(a.pattern || '').slice(0, 40)}"…`;
+      if (c.name === 'WebSearch') return `Searching the web: ${String(a.query || '').slice(0, 60)}`;
+      if (c.name === 'WebFetch') { try { return `Opening ${new URL(a.url).hostname}…`; } catch { return 'Opening a page…'; } }
+      return `Using ${c.name}…`;
     };
 
     const finish = (result) => {
@@ -238,20 +273,67 @@ class LocalBridge {
       return result;
     };
 
+    onStatus('Thinking…');
     return (async () => {
       try {
-        try { await attempt(true, pick.deep); }
-        catch (err) {
-          if (controller.signal.aborted || fullText) throw err;
-          const m = String(err.message || '');
-          // Model can't think, or can't see images: try once more without that.
-          if (/think/i.test(m) && pick.deep) await attempt(true, false);
-          else if (images.length && /image|vision|multimodal|projector/i.test(m)) {
-            onStatus('This model can\'t see images. Answering without them…');
-            await attempt(false, false);
-            emit('\n\n(Note: your local model can\'t see images. Try a vision model like gemma3.)');
-          } else throw err;
+        // mode: 'native' (model has tool calling), 'text' (tools described in the prompt), or 'none'
+        let mode = tools ? 'native' : 'none';
+        let withImages = true, withThink = pick.deep;
+        const userMsg = () => {
+          if (!(withImages && images.length)) return { role: 'user', content: user };
+          return kind === 'ollama' ? { role: 'user', content: user, images }
+            : { role: 'user', content: [{ type: 'text', text: user }, ...images.map(b => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${b}` } }))] };
+        };
+        const base = () => [{ role: 'system', content: systemText + (mode === 'text' ? promptToolsText(toolNames) : '') }, ...history, userMsg()];
+        let messages = base();
+        const maxRounds = Math.min(30, Math.max(2, Number(s.localToolRounds) || 12));
+        for (let round = 0; ; round++) {
+          let r;
+          try { r = await call(messages, { withTools: mode === 'native', withThink, hideToolText: mode !== 'none' }); }
+          catch (err) {
+            if (controller.signal.aborted || fullText) throw err;
+            const m = String(err.message || '');
+            // Model can't think / can't see images / has no tool calling: try again without that
+            if (/think/i.test(m) && withThink) { withThink = false; messages = round ? messages : base(); round--; continue; }
+            if (mode === 'native' && /tool/i.test(m)) { mode = 'text'; messages = base(); onStatus('This model has no built-in tool calling: using text tools…'); round--; continue; }
+            if (withImages && images.length && /image|vision|multimodal|projector/i.test(m)) {
+              withImages = false; messages = base(); onStatus('This model can\'t see images. Answering without them…');
+              round--; this._noVision = true; continue;
+            }
+            throw err;
+          }
+          if (!r.calls.length || mode === 'none') break;
+          if (round >= maxRounds) { emit('\n\n(Stopped after ' + maxRounds + ' tool steps. Ask again to continue.)'); break; }
+          // Run the tools, give the results back, go again
+          const results = [];
+          for (const c of r.calls.slice(0, 6)) {
+            onStatus(statusFor(c));
+            let out = await tools.run(c.name, c.args);
+            if (out.length > maxResult) out = out.slice(0, maxResult) + `\n…(cut off: ${out.length - maxResult} more characters. Read with offset/limit or search for something narrower.)`;
+            results.push({ c, out });
+          }
+          if (mode === 'native') {
+            if (kind === 'ollama') {
+              messages.push({ role: 'assistant', content: r.content, tool_calls: r.calls.slice(0, 6).map(c => ({ function: { name: c.name, arguments: c.args } })) });
+              for (const x of results) messages.push({ role: 'tool', tool_name: x.c.name, content: x.out });
+            } else {
+              const ids = results.map((x, i) => x.c.id || `call_${round}_${i}`);
+              messages.push({ role: 'assistant', content: r.content || null, tool_calls: results.map((x, i) => ({ id: ids[i], type: 'function', function: { name: x.c.name, arguments: JSON.stringify(x.c.args || {}) } })) });
+              results.forEach((x, i) => messages.push({ role: 'tool', tool_call_id: ids[i], content: x.out }));
+            }
+          } else {
+            messages.push({ role: 'assistant', content: r.content });
+            messages.push({ role: 'user', content: results.map(x => `<tool_result name="${x.c.name}">\n${x.out}\n</tool_result>`).join('\n') + '\nContinue: use another tool if needed, otherwise answer.' });
+          }
+          // Pictures opened with Read go to the model as images (vision models)
+          if (tools.images.length && withImages) {
+            const imgs = tools.images.splice(0);
+            messages.push(kind === 'ollama' ? { role: 'user', content: 'Here are the pictures you opened.', images: imgs }
+              : { role: 'user', content: [{ type: 'text', text: 'Here are the pictures you opened.' }, ...imgs.map(b => ({ type: 'image_url', image_url: { url: `data:image/png;base64,${b}` } }))] });
+          }
+          onStatus('Thinking…');
         }
+        if (this._noVision && images.length) { emit('\n\n(Note: your local model can\'t see images. Try a vision model like gemma3 or qwen2.5vl.)'); this._noVision = false; }
         session.messages.push({ role: 'user', content: user }, { role: 'assistant', content: fullText });
         session.t = Date.now();
         this.save();
@@ -262,6 +344,9 @@ class LocalBridge {
       }
     })();
   }
+
+  /** Protected places (same list Claude gets as deny rules) */
+  places() { return this._places || (this._places = protectedPlaces(this.userDir || path.dirname(this.cwd))); }
 }
 
 /** Installed models on the local server (for the Settings dropdown). */
@@ -284,6 +369,19 @@ async function listLocalModels(settings) {
   } catch (err) {
     return { ok: false, error: friendly(err, url) };
   } finally { clearTimeout(t); }
+}
+
+/** What an Ollama model can do (newer Ollama reports "tools", "vision", "thinking"); null if unknown */
+async function modelCapabilities(settings, name) {
+  const url = cleanUrl(settings.localUrl);
+  if (apiKind(url) !== 'ollama' || !name) return null;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 4000);
+  try {
+    const res = await fetch(`${url}/api/show`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: name }), signal: ctl.signal });
+    if (!res.ok) return null;
+    const j = await res.json();
+    return Array.isArray(j.capabilities) ? j.capabilities : null;
+  } catch { return null; } finally { clearTimeout(t); }
 }
 
 /**
@@ -328,4 +426,4 @@ class EngineBridge {
   }
 }
 
-module.exports = { LocalBridge, EngineBridge, listLocalModels, ThinkStripper, cleanUrl, apiKind };
+module.exports = { LocalBridge, EngineBridge, listLocalModels, modelCapabilities, ThinkStripper, cleanUrl, apiKind };

@@ -785,7 +785,7 @@
             <span class="bc-sub">Smartest. Web search, reads your project files. Uses your Pro plan.</span></label>
           <label class="brain-card"><input type="radio" name="brain" value="local" id="brain-local">
             <span class="bc-title">Local model</span>
-            <span class="bc-sub">Runs on this PC. Private, free, works offline. No web search or file reading.</span></label>
+            <span class="bc-sub">Runs on this PC. Private and free. Same tools as Claude: reads your project files and searches the web (Violet runs them).</span></label>
         </div>
 
         <h3>Share between your computers</h3>
@@ -806,7 +806,8 @@
             <li>Install <b>Ollama</b> from <code class="copy">https://ollama.com/download</code> and open it once.</li>
             <li>Download a model. Open a terminal and run one of these:
               <ul>
-                <li><code class="copy">ollama pull gemma3:12b</code> (best pick for your 16 GB graphics card; can see photos and screenshots)</li>
+                <li><code class="copy">ollama pull qwen3:14b</code> (best pick for your 16 GB graphics card: good at using tools, so it searches and reads files well)</li>
+                <li><code class="copy">ollama pull gemma3:12b</code> (can see photos and screenshots; uses tools through Violet's text fallback)</li>
                 <li><code class="copy">ollama pull gemma3:4b</code> (for a PC without a graphics card; smaller and slower to think)</li>
               </ul></li>
             <li>Click <b>Find models</b> below, pick it, then choose <b>Local model</b> above.</li>
@@ -836,6 +837,25 @@
           <button class="btn ghost" id="btn-local-test">Test it</button>
         </div>
         <p class="hint" id="local-status"></p>
+
+        <h3>Local model tools</h3>
+        <p class="hint">The local model gets the same tools Claude gets for each job: open files (Read), find files (Glob), search inside files (Grep), search the web and open pages. Violet runs them itself with the same rules: only your project folders, never protected places, and nothing that runs commands or changes files.</p>
+        <label class="toggle"><input type="checkbox" id="set-local-tools"><span>Let the local model use tools</span></label>
+        <label class="field"><span>Web search</span>
+          <select id="set-search-provider">
+            <option value="duckduckgo">DuckDuckGo (free, no setup)</option>
+            <option value="brave">Brave Search (key with $5 free credit a month, more reliable)</option>
+            <option value="searxng">SearXNG (your own search server)</option>
+          </select></label>
+        <label class="field" id="brave-key-row" hidden><span>Brave Search key</span><input type="password" id="set-brave-key" placeholder="Paste your key (saved encrypted)" autocomplete="off"></label>
+        <label class="field" id="searx-url-row" hidden><span>SearXNG address</span><input type="text" id="set-searx-url" placeholder="http://192.168.1.10:8080" spellcheck="false"></label>
+        <label class="field"><span>Tool steps per answer</span>
+          <select id="set-local-rounds">
+            <option value="6">6: quick</option>
+            <option value="12">12: balanced</option>
+            <option value="20">20: thorough (missions, research)</option>
+          </select></label>
+        <p class="hint">Tip: tool use needs memory. Pick 32K memory above if answers get cut off after reading big files. Brave keys: api-dashboard.search.brave.com. It includes $5 of credit each month (about 1,000 searches), and signing up may ask for a card.</p>
 
         <h3>Claude</h3>
         <label class="field"><span>Normal model</span><input type="text" id="set-normal-model" placeholder="default"></label>

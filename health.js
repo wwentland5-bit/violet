@@ -48,7 +48,11 @@ async function runHealthCheck(d) {
       const where = s.localRemote ? `${s.localRemote.name}'s shared AI` : 'this computer';
       if (!r.ok) add('Brain', 'Local model', 'fail', `${where}: ${r.error}`, { id: 'open-brain', label: 'Open Brain settings' });
       else if (!r.models.some(m => m.name === s.localModel)) add('Brain', 'Local model', 'warn', `"${s.localModel || 'none'}" isn't on ${where}. Found: ${r.models.map(m => m.name).slice(0, 4).join(', ') || 'no models'}.`, { id: 'open-brain', label: 'Pick a model' });
-      else add('Brain', 'Local model', 'ok', `${s.localModel} on ${where}.`);
+      else {
+        const caps = d.modelCapabilities ? await d.modelCapabilities(s, s.localModel).catch(() => null) : null;
+        const tools = s.localTools === false ? 'tools are off' : !caps ? 'with tools' : caps.includes('tools') ? 'with built-in tool calling' : 'tools through Violet\'s text fallback (this model has no built-in tool calling; qwen3 is better at tools)';
+        add('Brain', 'Local model', 'ok', `${s.localModel} on ${where}, ${tools}${caps && caps.includes('vision') ? ', can see pictures' : ''}.`);
+      }
     }
     const p = d.claudePath();
     const r = await run(p, ['--version'], 20000);
