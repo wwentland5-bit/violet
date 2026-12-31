@@ -19,14 +19,15 @@ function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
  * @param {string} name       file name without extension
  * @param {Array<BrowserWindow>} hideWindows  Violet windows to hide during the shot
  */
-async function captureScreen(dir, name, hideWindows = []) {
+async function captureScreen(dir, name, hideWindows = [], opts = {}) {
   fs.mkdirSync(dir, { recursive: true });
 
   const display = screen.getPrimaryDisplay();
   // Physical pixels (what the mouse driver uses, since it's DPI aware)
   const physW = Math.round(display.size.width * display.scaleFactor);
   const physH = Math.round(display.size.height * display.scaleFactor);
-  const targetW = Math.min(MAX_WIDTH, physW);
+  const maxW = Math.max(640, Math.min(1920, Number(opts.maxWidth) || MAX_WIDTH)); // Live control uses smaller, faster shots
+  const targetW = Math.min(maxW, physW);
   const targetH = Math.round(physH * (targetW / physW));
 
   // Hide Violet so it doesn't photograph itself.
@@ -53,7 +54,7 @@ async function captureScreen(dir, name, hideWindows = []) {
   const img = source.thumbnail;
   const { width, height } = img.getSize();
   const file = path.join(dir, `${name}.jpg`);
-  fs.writeFileSync(file, img.toJPEG(80));
+  fs.writeFileSync(file, img.toJPEG(Math.max(40, Math.min(95, Number(opts.quality) || 80))));
 
   // Mac moves the mouse in "points" (half the pixels on a Retina screen); Windows/Linux use pixels
   const mouseW = process.platform === 'darwin' ? display.size.width : physW;

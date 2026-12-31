@@ -19,6 +19,16 @@ contextBridge.exposeInMainWorld('violet', {
     reset: () => ipcRenderer.invoke('chat:new'),
     onEvent: (cb) => listen('chat:event', cb)
   },
+  // Experimental live control (Skydive-style)
+  live: {
+    start: (text) => ipcRenderer.invoke('live:start', { text }),
+    steer: (text) => ipcRenderer.invoke('live:steer', { text }),
+    stop: () => ipcRenderer.invoke('live:stop'),
+    status: () => ipcRenderer.invoke('live:status'),
+    listening: (on) => ipcRenderer.invoke('live:listening', !!on),
+    onHotkey: (fn) => ipcRenderer.on('live:hotkey', (_e, d) => fn(d || {})),
+    onEnded: (fn) => ipcRenderer.on('live:ended', () => fn())
+  },
   control: {
     // Only called after the user clicks "Allow" on the permission card
     start: (text, deep) => ipcRenderer.invoke('control:start', { text, deep }),

@@ -213,6 +213,7 @@
         <button class="tab" data-tab="phone">Phone &amp; calls</button>
         <button class="tab" data-tab="tools">Tools</button>
         <button class="tab" data-tab="general">General</button>
+        <button class="tab" data-tab="experimental">Experimental</button>
       </div>
 
       <div class="tab-panel" data-panel="look">
@@ -690,6 +691,53 @@
           <details class="tl-more"><summary>Nodes heard</summary><div id="tl-mesh-nodes" class="tl-list"></div></details>
           <p class="hint">Heads-up: the node's web connection handles one app at a time, so close the Meshtastic web client while Violet is connected.</p>
         </section>
+      </div>
+
+      <div class="tab-panel" data-panel="experimental" hidden>
+        <h3>Experimental</h3>
+        <p class="hint">Features that are still being tried out. They can be rough, may change, and are all off until you turn them on.</p>
+
+        <div class="exp-card">
+          <h4>Live control <span class="exp-tag">Skydive-style</span></h4>
+          <p class="hint">Press a hotkey and just say what you want ("make this chart a bar chart"). Violet starts working on your screen as soon as it hears the first part, and you can keep talking to steer it ("no, the other one"). Ask "where do I…?" and it circles the spot instead of clicking.</p>
+          <ul class="hint exp-list">
+            <li>Touch the mouse and it backs off until you let go.</li>
+            <li>Before it sends, posts or deletes anything, a countdown shows on screen. Esc or moving the mouse cancels.</li>
+            <li>It still stops and asks before buying, passwords and security settings. Esc stops everything.</li>
+          </ul>
+          <label class="toggle"><input type="checkbox" id="exp-live"><span>Turn on Live control</span></label>
+          <label class="toggle" id="exp-ack-row"><input type="checkbox" id="exp-ack"><span>I understand Violet will move my mouse and type on my computer while Live control is running</span></label>
+          <div id="exp-live-opts">
+            <label class="field">
+              <span>Hotkey</span>
+              <input type="text" id="exp-hotkey" readonly title="Click, then press your new key combo">
+            </label>
+            <p class="hint">Press it, talk, and Violet goes. Press it again (or Esc) to stop.</p>
+            <label class="field">
+              <span>Speed</span>
+              <select id="exp-speed">
+                <option value="fast">Fast: Haiku, smaller screenshots</option>
+                <option value="normal">Careful: your normal model</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Countdown before send/delete</span>
+              <select id="exp-hold">
+                <option value="2">2 seconds</option>
+                <option value="4">4 seconds</option>
+                <option value="6">6 seconds</option>
+                <option value="10">10 seconds</option>
+              </select>
+            </label>
+            <label class="toggle"><input type="checkbox" id="exp-takeover"><span>Pause when I touch the mouse</span></label>
+            <form class="exp-try" id="exp-try">
+              <input type="text" id="exp-try-text" placeholder="Or type a task to try it, like: open Notepad and write hi">
+              <button class="btn small" type="submit">Start</button>
+            </form>
+            <p class="tl-note" id="exp-note" hidden></p>
+          </div>
+          <p class="hint">Honest note: OpenAI's Skydive streams live video to a model built for it. Violet still takes quick screenshots in a loop, so each step takes about a second or two instead of feeling instant. On the local brain it needs a model that can see images.</p>
+        </div>
       </div>
 
       <div class="tab-panel" data-panel="general" hidden>
@@ -1314,6 +1362,7 @@
   <script src="tools2.js"></script>
   <script src="missions-ui.js"></script>
   <script src="tools3.js"></script>
+  <script src="live.js"></script>
   <script src="health.js"></script>
 </body>
 </html>

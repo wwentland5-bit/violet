@@ -1861,3 +1861,15 @@ body.custom-ui-on .app .shell { visibility: hidden; }
 .custom-instr { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--input-bg, var(--panel)); color: var(--text); font: inherit; resize: vertical; }
 .auto-opts { padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; margin: 8px 0 14px; }
 .pill#btn-mode.on { border-color: var(--accent); color: var(--accent); }
+
+/* ----- Settings → Experimental ----- */
+.exp-card { margin: 12px 0; padding: 12px 14px; border-radius: 12px; border: 1px dashed rgba(167, 139, 250, 0.45); background: rgba(167, 139, 250, 0.05); }
+.exp-card h4 { margin: 0 0 6px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.exp-tag { font-size: 11px; font-weight: 500; padding: 1px 8px; border-radius: 999px; background: rgba(167, 139, 250, 0.18); color: var(--accent-2, #c4b5fd); }
+.exp-list { margin: 4px 0 8px; padding-left: 18px; }
+.exp-list li { margin: 2px 0; }
+#exp-hotkey.recording { border-color: var(--accent-2); box-shadow: var(--glow); }
+.exp-try { display: flex; gap: 8px; margin-top: 10px; }
+.exp-try input { flex: 1; min-width: 0; padding: 6px 9px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; outline: none; }
+.exp-try input:focus { border-color: var(--accent); }
+#exp-ack-row[hidden], #exp-live-opts[hidden] { display: none; }

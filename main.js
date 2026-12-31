@@ -72,6 +72,7 @@ const { ClaudeBridge } = require('./claude');
 const { EngineBridge, LocalBridge, listLocalModels } = require('./local-model');
 const { InputDriver } = require('./input');
 const { Agent } = require('./agent');
+const { LiveAgent } = require('./live-agent');
 const { captureScreen } = require('./screen');
 const { BrowserManager } = require('./browser');
 const { WidgetManager } = require('./widgets');
@@ -208,6 +209,8 @@ const DEFAULT_SETTINGS = {
   sttLang: 'en',
   voiceAutoSend: true,
   voiceHotkey: 'Alt+Shift+Space',
+  // Settings → Experimental (each feature off until you turn it on)
+  experimental: {},
   wakeWord: false,
   // v2: window modes, chats, memory, projects
   windowMode: 'panel',     // 'panel' (corner) | 'full' (big window with sidebar)
@@ -308,6 +311,10 @@ let tray = null;
 let settings = null;
 let bridge = null;
 let agent = null;
+let liveAgent = null; // Experimental: Skydive-style live control
+// Either control mode running? (normal Control or Live control)
+const anyControl = () => !!((agent && agent.running) || (liveAgent && liveAgent.running));
+function stopControl() { if (agent && agent.running) agent.stop(); if (liveAgent && liveAgent.running) liveAgent.stop(); }
 const input = new InputDriver();
 let dialogOpen = false;
 let browser = null;
@@ -853,7 +860,7 @@ function createWindow() {
   win.on('show', () => send('window:visibility', true));
   win.on('hide', () => send('window:visibility', false));
   win.on('blur', () => {
-    if (settings.hideOnBlur && !dialogOpen && win.isVisible() && !(agent && agent.running)) win.hide();
+    if (settings.hideOnBlur && !dialogOpen && win.isVisible() && !anyControl()) win.hide();
   });
   win.on('moved', rememberBounds);
   win.on('resized', rememberBounds);
@@ -906,7 +913,7 @@ function showWindow() {
 function toggleWindow() {
   if (!win) return;
   // The hotkey doubles as an emergency stop while Violet is in control.
-  if (agent && agent.running) { agent.stop(); showWindow(); return; }
+  if (anyControl()) { stopControl(); showWindow(); return; }
   if (win.isVisible() && win.isFocused()) win.hide();
   else showWindow();
 }
@@ -933,9 +940,9 @@ const registerVoiceHotkey = (acc) => registerShortcut('voice', acc, () => {
 });
 
 function buildTrayMenu() {
-  const controlling = agent && agent.running;
+  const controlling = anyControl();
   return Menu.buildFromTemplate([
-    ...(controlling ? [{ label: 'Stop control (Esc)', click: () => agent.stop() }, { type: 'separator' }] : []),
+    ...(controlling ? [{ label: 'Stop control (Esc)', click: stopControl }, { type: 'separator' }] : []),
     ...(browserAgent && browserAgent.running ? [{ label: 'Stop browsing', click: () => browserAgent.stop() }, { type: 'separator' }] : []),
     { label: settings.serverMode ? 'Server mode: on (click to turn off)' : 'Turn on server mode', click: () => { settings.serverMode = !settings.serverMode; saveSettings(); applyServerMode(); send('settings:changed', settings); } },
     ...(screenShare && screenShare.active ? [{ label: 'Disconnect phone (Ctrl+Alt+End)', click: kickPhoneScreen }, { type: 'separator' }] : []),
@@ -998,6 +1005,8 @@ function createOverlay() {
   });
   overlayWin.setAlwaysOnTop(true, 'screen-saver');
   overlayWin.setIgnoreMouseEvents(true);
+  // Keep the overlay out of screenshots, so Live control never has to hide it (Windows/Mac only)
+  if (process.platform !== 'linux') { try { overlayWin.setContentProtection(true); } catch { /* old OS */ } }
   overlayWin.loadFile(path.join(__dirname, 'src', 'overlay.html'));
 }
 
@@ -1022,14 +1031,61 @@ const overlay = {
     if (overlayWin && !overlayWin.isDestroyed()) {
       overlayWin.webContents.executeJavaScript(`window.setStatus && window.setStatus(${JSON.stringify(String(text))})`).catch(() => {});
     }
-  }
+  },
+  // Live control extras
+  run(js) { if (overlayWin && !overlayWin.isDestroyed()) overlayWin.webContents.executeJavaScript(js).catch(() => {}); },
+  mode(m) { this.run(`window.setMode && window.setMode(${JSON.stringify(String(m || ''))})`); },
+  hold(text, n) { this.run(`window.setHold && window.setHold(${JSON.stringify(String(text || ''))}, ${Number(n) || 0})`); },
+  point(x, y, label) { this.run(`window.addPoint && window.addPoint(${Number(x) || 0}, ${Number(y) || 0}, ${JSON.stringify(String(label || ''))})`); }
 };
+
+// ----- Settings → Experimental -----
+const EXP_DEFAULTS = {
+  liveControl: false,        // Skydive-style live control
+  liveAck: false,            // "I understand it moves my mouse" box
+  liveHotkey: 'Control+Alt+Space',
+  liveSpeed: 'fast',         // fast = Haiku + small screenshots, normal = your normal model
+  liveHoldSec: 4,            // countdown before sending/deleting
+  liveTakeover: true         // touching the mouse pauses Violet
+};
+const exp = () => ({ ...EXP_DEFAULTS, ...(settings.experimental && typeof settings.experimental === 'object' ? settings.experimental : {}) });
+const liveReady = () => { const e = exp(); return !!(e.liveControl && e.liveAck); };
+let liveListening = false;
+
+// Mouse position in the same space Violet clicks in (Mac = points, Windows/Linux = pixels)
+function cursorMouse() {
+  const p = screen.getCursorScreenPoint();
+  const d = screen.getPrimaryDisplay();
+  const f = process.platform === 'darwin' ? 1 : d.scaleFactor;
+  return { x: Math.round((p.x - d.bounds.x) * f), y: Math.round((p.y - d.bounds.y) * f) };
+}
+// Mouse coordinates -> overlay window coordinates
+function mouseToOverlay(x, y) {
+  const f = process.platform === 'darwin' ? 1 : screen.getPrimaryDisplay().scaleFactor;
+  return { x: Math.round(x / f), y: Math.round(y / f) };
+}
+
+// Live hotkey: start listening, or stop if it's already running.
+function onLiveHotkey() {
+  if (liveAgent && liveAgent.running) { liveAgent.stop(); return; }
+  if (!liveReady()) return;
+  if (liveListening) { send('live:hotkey', { stop: true }); return; }
+  send('live:hotkey', {});
+}
+const registerLiveHotkey = () => registerShortcut('live', liveReady() ? exp().liveHotkey : '', onLiveHotkey);
+
+// Esc while Live control is listening for your first words = cancel.
+function setEscGuardListening(on) {
+  if (on) {
+    if (!globalShortcut.isRegistered('Escape')) globalShortcut.register('Escape', () => { if (anyControl()) stopControl(); else send('live:hotkey', { stop: true, cancel: true }); });
+  } else if (!anyControl() && globalShortcut.isRegistered('Escape')) globalShortcut.unregister('Escape');
+}
 
 // Esc = emergency stop while Violet is in control.
 function setEscGuard(on) {
   if (on) {
     if (!globalShortcut.isRegistered('Escape')) {
-      globalShortcut.register('Escape', () => { if (agent && agent.running) agent.stop(); });
+      globalShortcut.register('Escape', () => { if (anyControl()) stopControl(); });
     }
   } else if (globalShortcut.isRegistered('Escape')) {
     globalShortcut.unregister('Escape');
@@ -1113,7 +1169,7 @@ async function quickAsk() {
   }
 }
 
-const isBusy = () => bridge.busy || agent.running || browserAgent.running;
+const isBusy = () => bridge.busy || agent.running || (liveAgent && liveAgent.running) || browserAgent.running;
 
 // Every chat event goes to the window AND into the saved chat.
 function emitChat(payload) {
@@ -1554,7 +1610,7 @@ function phoneScreenActive() {
   send('phone:screen', { active: true });
 }
 function phoneScreenIdle() {
-  if (!(agent && agent.running) && !(browserAgent && browserAgent.running)) overlay.hide();
+  if (!anyControl() && !(browserAgent && browserAgent.running) && !liveListening) overlay.hide();
   overlay.hint('Esc', 'to stop');
   try { globalShortcut.unregister(PHONE_KICK_KEY); } catch { /* not registered */ }
   if (tray) tray.setContextMenu(buildTrayMenu());
@@ -2034,6 +2090,32 @@ function setupIpc() {
   });
 
   ipcMain.handle('control:stop', () => { agent.stop(); return { ok: true }; });
+
+  // ----- Live control (Settings → Experimental) -----
+  ipcMain.handle('live:start', async (_e, { text } = {}) => {
+    if (!liveReady()) return { ok: false, error: 'Turn on Live control in Settings → Experimental first.' };
+    if (isBusy()) return { ok: false, error: 'Violet is still busy.' };
+    const problem = await controlProblem();
+    if (problem) return { ok: false, error: problem };
+    if (typeof text !== 'string' || !text.trim()) return { ok: false, error: 'Empty task.' };
+    liveListening = true; // keep the overlay up through the hand-off
+    win.hide();
+    chats.addUser(text.trim().slice(0, 2000), { kind: 'control', live: true });
+    useChatSession();
+    liveAgent.run(text.trim().slice(0, 2000)).then(() => { liveListening = false; chats.setSession(bridge.sessionId); send('chats:changed'); send('live:ended'); showWindow(); });
+    return { ok: true };
+  });
+  ipcMain.handle('live:steer', (_e, { text } = {}) => ({ ok: !!(liveAgent && liveAgent.steer(text)) }));
+  ipcMain.handle('live:stop', () => { if (liveAgent) liveAgent.stop(); return { ok: true }; });
+  ipcMain.handle('live:status', () => ({ ready: liveReady(), running: !!(liveAgent && liveAgent.running), hotkey: exp().liveHotkey }));
+  // The renderer is listening for the first words: show the glow so you know.
+  ipcMain.handle('live:listening', (_e, on) => {
+    liveListening = !!on;
+    if (liveAgent && liveAgent.running) return { ok: true };
+    if (on) { overlay.show(); overlay.mode('listening'); overlay.status('Listening… say what to do'); overlay.hint('Esc', 'to cancel'); setEscGuardListening(true); }
+    else { setEscGuardListening(false); overlay.mode(''); overlay.hint('Esc', 'to stop'); overlay.hide(); }
+    return { ok: true };
+  });
   ipcMain.handle('control:check', async () => ({ problem: await controlProblem() }));
 
   // Browse mode: Violet drives its own browser. No permission card needed since it
@@ -2123,6 +2205,26 @@ function setupIpc() {
         result.voiceHotkeyOk = false;
       }
       delete patch.voiceHotkey;
+    }
+
+    // Experimental: merge (so the phone/PC can send one field), clean, then re-do the hotkey
+    if (patch.experimental && typeof patch.experimental === 'object') {
+      const before = exp();
+      const e = { ...before };
+      const x = patch.experimental;
+      for (const k of ['liveControl', 'liveAck', 'liveTakeover']) if (k in x) e[k] = !!x[k];
+      if (typeof x.liveHotkey === 'string') e.liveHotkey = x.liveHotkey.slice(0, 60);
+      if (['fast', 'normal'].includes(x.liveSpeed)) e.liveSpeed = x.liveSpeed;
+      if ('liveHoldSec' in x) e.liveHoldSec = Math.max(2, Math.min(15, Math.round(Number(x.liveHoldSec) || 4)));
+      settings.experimental = e;
+      if (!registerLiveHotkey()) {
+        // Taken by another app: keep the old key
+        settings.experimental = { ...e, liveHotkey: before.liveHotkey };
+        registerLiveHotkey();
+        result.liveHotkeyOk = false;
+      }
+      if (!liveReady() && liveAgent && liveAgent.running) liveAgent.stop();
+      delete patch.experimental;
     }
 
     Object.assign(settings, patch);
@@ -2369,6 +2471,22 @@ if (!app.requestSingleInstanceLock()) {
       emit: emitChat,
       hideWindows: () => [win, overlayWin],
       setEscGuard
+    });
+    // Experimental live control: same safety rules, faster loop, voice steering
+    liveAgent = new LiveAgent({
+      bridge,
+      input,
+      overlay,
+      screensDir: SCREENS_DIR,
+      getSettings: () => settings,
+      buildInstructions,
+      emit: emitChat,
+      hideWindows: () => [win, overlayWin],
+      shotWindows: () => (process.platform === 'linux' ? [win, overlayWin] : [win]), // the overlay is kept out of shots on Win/Mac
+      setEscGuard,
+      getCursor: () => { try { return cursorMouse(); } catch { return null; } },
+      toOverlay: mouseToOverlay,
+      getLive: () => { const e = exp(); return { speed: e.liveSpeed, holdSec: e.liveHoldSec, takeover: e.liveTakeover }; }
     });
 
     browser = new BrowserManager({
@@ -2668,6 +2786,7 @@ if (!app.requestSingleInstanceLock()) {
     watchThemes();
     widgets.sync();
     if (!registerVoiceHotkey(settings.voiceHotkey)) console.warn(`Voice hotkey ${settings.voiceHotkey} is taken`);
+    if (!registerLiveHotkey()) console.warn(`Live control hotkey ${exp().liveHotkey} is taken`);
     if (!registerShortcut('quick', settings.quickAskHotkey, quickAsk)) console.warn(`Quick Ask hotkey ${settings.quickAskHotkey} is taken`);
 
     if (!registerHotkey(settings.hotkey)) {

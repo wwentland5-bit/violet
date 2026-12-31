@@ -576,6 +576,23 @@ function finishMessage(stopped, { speak = true } = {}) {
   msg.el.append(actions);
 }
 
+// Experimental Live control (src/live.js calls this with your first words)
+window.startLiveTurn = async (text) => {
+  if (busy) return { ok: false, error: 'Violet is still busy.' };
+  addUserMessage(text, []);
+  current = addAssistantMessage(false, 'control');
+  setBusy(true);
+  showStatus('Live control… talk to steer, Esc to stop');
+  const res = await window.violet.live.start(text);
+  if (!res.ok) {
+    current.raw = res.error || 'Could not start live control.';
+    current.el.classList.add('error');
+    finishMessage(false);
+    setBusy(false);
+  }
+  return res;
+};
+
 async function sendMessage(text, opts = {}) {
   text = (text || '').trim();
   const photos = opts.voice ? [] : pendingImages.slice();
@@ -881,15 +898,15 @@ function setupHotkeyRecorder(inputId = 'set-hotkey', key = 'hotkey', okKey = 'ho
     e.preventDefault();
     e.stopPropagation();
     if (e.key === 'Escape') { stop(); input.blur(); return; }
-    const key = acceleratorKey(e);
-    if (!key) return; // only a modifier so far
+    const pressed = acceleratorKey(e); // (not "key": that's the setting name above)
+    if (!pressed) return; // only a modifier so far
     const mods = [];
     if (e.ctrlKey) mods.push('Ctrl');
     if (e.altKey) mods.push('Alt');
     if (e.shiftKey) mods.push('Shift');
     if (e.metaKey) mods.push('Super');
     if (!mods.length) { toast('Add Ctrl, Alt, or Shift to the combo.'); return; }
-    const accelerator = [...mods, key].join('+');
+    const accelerator = [...mods, pressed].join('+');
     const res = await saveSettings({ [key]: accelerator });
     if (res[okKey] === false) toast(`${accelerator} is taken by another app. Try another.`, 3000);
     else toast(`Hotkey set to ${accelerator}`);

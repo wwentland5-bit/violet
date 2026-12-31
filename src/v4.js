@@ -471,6 +471,7 @@ function setupV4() {
 
   // Global keys (capture phase so they work from anywhere in the window)
   window.addEventListener('keydown', (e) => {
+    if (e.target && e.target.classList && e.target.classList.contains('recording')) return; // a hotkey box is recording this combo
     const k = e.key.toLowerCase();
     if (e.ctrlKey && !e.shiftKey && k === 'k') { e.preventDefault(); e.stopPropagation(); palette.hidden ? openPalette() : closePalette(); }
     else if (e.ctrlKey && e.shiftKey && k === 'u') { e.preventDefault(); e.stopPropagation(); toggleClassic(); }

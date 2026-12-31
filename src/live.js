@@ -1,0 +1,188 @@
+// ============================================================
+// Settings → Experimental, and the voice side of Live control.
+//
+// Live control flow:
+//   hotkey -> main tells us -> we listen (blue glow on screen)
+//   first phrase (you pause for ~0.6 s) -> Live control starts
+//   every phrase after that -> handed to Violet mid-task ("no, the red one")
+//   "stop" / hotkey again / Esc -> stop
+// Speech is cut into phrases on short pauses, so Violet can start on
+// the first part while you're still saying the rest.
+// ============================================================
+(function () {
+  const V = window.violet;
+  const VV = window.VioletVoice;
+  if (!V || !V.live) return;
+  const $ = (id) => document.getElementById(id);
+  const note = (msg) => { const n = $('exp-note'); if (!n) return; n.textContent = msg || ''; n.hidden = !msg; };
+  const say = (msg, ms) => { if (typeof toast === 'function') toast(msg, ms || 3500); else note(msg); };
+  const STOP_RE = /^\s*(?:ok(?:ay)?[\s,]*)?(?:stop|cancel|never ?mind|nevermind|abort|quit|that'?s enough)[\s.!]*$/i;
+
+  // ================= Settings → Experimental =================
+  let E = {};
+  async function load() {
+    const s = await V.settings.get();
+    E = Object.assign({ liveControl: false, liveAck: false, liveHotkey: 'Control+Alt+Space', liveSpeed: 'fast', liveHoldSec: 4, liveTakeover: true }, s.experimental || {});
+    paint();
+  }
+  function paint() {
+    if (!$('exp-live')) return;
+    $('exp-live').checked = !!E.liveControl;
+    $('exp-ack').checked = !!E.liveAck;
+    $('exp-ack-row').hidden = !E.liveControl;
+    $('exp-live-opts').hidden = !(E.liveControl && E.liveAck);
+    $('exp-hotkey').value = E.liveHotkey;
+    $('exp-speed').value = E.liveSpeed;
+    const hold = String(E.liveHoldSec);
+    if (![...$('exp-hold').options].some(o => o.value === hold)) $('exp-hold').append(new Option(`${hold} seconds`, hold));
+    $('exp-hold').value = hold;
+    $('exp-takeover').checked = E.liveTakeover !== false;
+  }
+  async function save(patch) {
+    const body = { experimental: patch };
+    const res = typeof saveSettings === 'function' ? await saveSettings(body) : await V.settings.set(body);
+    if (res && res.settings && res.settings.experimental) E = Object.assign(E, res.settings.experimental);
+    else Object.assign(E, patch);
+    paint();
+    return res || {};
+  }
+
+  function setupSettings() {
+    if (!$('exp-live')) return;
+    $('exp-live').addEventListener('change', (e) => save({ liveControl: e.target.checked }));
+    $('exp-ack').addEventListener('change', (e) => save({ liveAck: e.target.checked }).then(() => {
+      if (E.liveAck) say(`Live control is on. Press ${E.liveHotkey} and say what to do.`);
+    }));
+    $('exp-speed').addEventListener('change', (e) => save({ liveSpeed: e.target.value }));
+    $('exp-hold').addEventListener('change', (e) => save({ liveHoldSec: Number(e.target.value) }));
+    $('exp-takeover').addEventListener('change', (e) => save({ liveTakeover: e.target.checked }));
+    $('exp-try').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = $('exp-try-text').value.trim();
+      if (!text) return;
+      note('');
+      const res = await startTask(text);
+      if (res && !res.ok) note(res.error);
+      else $('exp-try-text').value = '';
+    });
+
+    // Hotkey box: click, then press a combo (same idea as Settings → General)
+    const input = $('exp-hotkey');
+    let rec = false;
+    const done = () => { rec = false; input.classList.remove('recording'); input.value = E.liveHotkey; };
+    input.addEventListener('click', () => { rec = true; input.classList.add('recording'); input.value = 'Press keys…'; });
+    input.addEventListener('blur', done);
+    input.addEventListener('keydown', async (e) => {
+      if (!rec) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === 'Escape') { done(); input.blur(); return; }
+      const pressed = typeof acceleratorKey === 'function' ? acceleratorKey(e) : (/^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : e.code === 'Space' ? 'Space' : null);
+      if (!pressed) return;
+      const mods = [];
+      if (e.ctrlKey) mods.push('Control');
+      if (e.altKey) mods.push('Alt');
+      if (e.shiftKey) mods.push('Shift');
+      if (e.metaKey) mods.push('Super');
+      if (!mods.length) { say('Add Ctrl, Alt, or Shift to the combo.'); return; }
+      const acc = [...mods, pressed].join('+');
+      const res = await save({ liveHotkey: acc });
+      say(res.liveHotkeyOk === false ? `${acc} is taken by another app. Try another.` : `Live control hotkey set to ${acc}`);
+      done(); input.blur();
+    });
+
+    document.querySelectorAll('.tab[data-tab="experimental"]').forEach(t => t.addEventListener('click', () => load().catch(() => {})));
+    load().catch(() => {});
+  }
+
+  // ================= Voice: talk while it works =================
+  const L = { on: false, started: false, starting: false, queue: [], working: false, off: null, quietTimer: null, pending: [] };
+
+  async function startTask(text) {
+    if (typeof window.startLiveTurn === 'function') return window.startLiveTurn(text);
+    return V.live.start(text);
+  }
+
+  async function handlePhrase(text) {
+    text = String(text || '').trim();
+    if (!text || /^\[.*\]$/.test(text)) return; // [BLANK_AUDIO], (music) and the like
+    if (STOP_RE.test(text)) { await V.live.stop(); stopListening(); return; }
+    if (!L.started && !L.starting) {
+      L.starting = true;
+      clearTimeout(L.quietTimer);
+      const res = await startTask(text);
+      L.starting = false;
+      if (!res || !res.ok) { say((res && res.error) || 'Could not start live control.', 5000); stopListening(); return; }
+      L.started = true;
+      for (const p of L.pending.splice(0)) await V.live.steer(p);
+      return;
+    }
+    if (L.starting) { L.pending.push(text); return; }
+    await V.live.steer(text);
+  }
+
+  async function work() {
+    if (L.working) return;
+    L.working = true;
+    try {
+      while (L.queue.length && L.on) {
+        const wav = L.queue.shift();
+        const res = await V.voice.transcribe(wav, false);
+        if (res && res.ok && res.text && L.on) await handlePhrase(res.text);
+        else if (res && !res.ok && !L.started) { say(res.error || 'Voice isn\'t set up yet (Settings → Voice).', 5000); stopListening(); }
+      }
+    } finally { L.working = false; }
+  }
+
+  async function startListening() {
+    if (L.on || !VV) return;
+    try { await VV.mic.acquire(); } catch (e) { say(`Can't use the microphone: ${e.message}`, 5000); return; }
+    Object.assign(L, { on: true, started: false, starting: false, queue: [], pending: [] });
+    if (typeof speaker !== 'undefined' && speaker && speaker.speaking) speaker.stop(); // don't hear itself
+    if (typeof wake !== 'undefined' && wake) wake.paused = true;
+    V.live.listening(true);
+    const SR = 16000;
+    let pre = [], seg = null, floor = 0.01;
+    L.off = VV.mic.on((frame) => {
+      const level = VV.rms(frame);
+      const ms = (frame.length / SR) * 1000;
+      const threshold = Math.max(0.015, floor * 3.5);
+      if (!seg) {
+        floor = Math.max(0.003, floor * 0.95 + level * 0.05);
+        pre.push(frame); if (pre.length > 4) pre.shift();
+        if (level > threshold) seg = { chunks: [...pre, frame], speech: ms, silence: 0 };
+        return;
+      }
+      seg.chunks.push(frame);
+      if (level > threshold) { seg.speech += ms; seg.silence = 0; } else seg.silence += ms;
+      const total = seg.chunks.length * ms;
+      // A short pause ends a phrase, so Violet can start before you finish talking.
+      if (seg.silence >= 600 || total >= 6000) {
+        const s = seg; seg = null; pre = [];
+        if (s.speech >= 250) { L.queue.push(VV.encodeWav(s.chunks)); work(); }
+      }
+    });
+    // Nothing said in 8 seconds: give up quietly.
+    L.quietTimer = setTimeout(() => { if (L.on && !L.started && !L.starting && !L.queue.length && !L.working) { say('Didn\'t hear anything, so Live control stayed off.'); stopListening(); } }, 8000);
+  }
+
+  function stopListening() {
+    if (!L.on) return;
+    L.on = false;
+    clearTimeout(L.quietTimer);
+    if (L.off) { L.off(); L.off = null; }
+    try { VV.mic.release(); } catch { /* already released */ }
+    if (typeof wake !== 'undefined' && wake) wake.paused = false;
+    L.queue = []; L.pending = [];
+    V.live.listening(false);
+  }
+
+  V.live.onHotkey((d) => {
+    if (d.stop) { stopListening(); if (d.cancel && !L.started) say('Live control cancelled.'); return; }
+    if (L.on) { stopListening(); return; }
+    startListening();
+  });
+  V.live.onEnded(() => { stopListening(); L.started = false; });
+
+  window.VioletLive = { startListening, stopListening, handlePhrase, state: L, STOP_RE };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupSettings); else setupSettings();
+})();
