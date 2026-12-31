@@ -73,6 +73,7 @@ const { EngineBridge, LocalBridge, listLocalModels } = require('./local-model');
 const { InputDriver } = require('./input');
 const { Agent } = require('./agent');
 const { LiveAgent } = require('./live-agent');
+const { LiveSession } = require('./live-session');
 const { captureScreen } = require('./screen');
 const { BrowserManager } = require('./browser');
 const { WidgetManager } = require('./widgets');
@@ -2102,6 +2103,7 @@ function setupIpc() {
     win.hide();
     chats.addUser(text.trim().slice(0, 2000), { kind: 'control', live: true });
     useChatSession();
+    if (liveAgent.session) liveAgent.session.guardFile = bridge.guardFile;
     liveAgent.run(text.trim().slice(0, 2000)).then(() => { liveListening = false; chats.setSession(bridge.sessionId); send('chats:changed'); send('live:ended'); showWindow(); });
     return { ok: true };
   });
@@ -2112,6 +2114,8 @@ function setupIpc() {
   ipcMain.handle('live:listening', (_e, on) => {
     liveListening = !!on;
     if (liveAgent && liveAgent.running) return { ok: true };
+    if (liveAgent.session) liveAgent.session.guardFile = bridge.guardFile;
+    if (on) liveAgent.prewarm(); else liveAgent.cool(); // start Claude while you talk
     if (on) { overlay.show(); overlay.mode('listening'); overlay.status('Listening… say what to do'); overlay.hint('Esc', 'to cancel'); setEscGuardListening(true); }
     else { setEscGuardListening(false); overlay.mode(''); overlay.hint('Esc', 'to stop'); overlay.hide(); }
     return { ok: true };
@@ -2486,7 +2490,9 @@ if (!app.requestSingleInstanceLock()) {
       setEscGuard,
       getCursor: () => { try { return cursorMouse(); } catch { return null; } },
       toOverlay: mouseToOverlay,
-      getLive: () => { const e = exp(); return { speed: e.liveSpeed, holdSec: e.liveHoldSec, takeover: e.liveTakeover }; }
+      getLive: () => { const e = exp(); return { speed: e.liveSpeed, holdSec: e.liveHoldSec, takeover: e.liveTakeover }; },
+      // Fast engine: one Claude process for the whole task, screenshots sent inline, streamed replies
+      session: new LiveSession({ cwd: WORKSPACE_DIR, getSettings: () => settings, guardFile: bridge.guardFile })
     });
 
     browser = new BrowserManager({
@@ -2864,5 +2870,5 @@ if (!app.requestSingleInstanceLock()) {
     input.stop();
   });
 
-  app.on('will-quit', () => globalShortcut.unregisterAll());
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); if (liveAgent && liveAgent.session) liveAgent.session.close(); });
 }

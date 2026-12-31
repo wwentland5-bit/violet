@@ -156,7 +156,7 @@
       if (level > threshold) { seg.speech += ms; seg.silence = 0; } else seg.silence += ms;
       const total = seg.chunks.length * ms;
       // A short pause ends a phrase, so Violet can start before you finish talking.
-      if (seg.silence >= 600 || total >= 6000) {
+      if (seg.silence >= 500 || total >= 6000) {
         const s = seg; seg = null; pre = [];
         if (s.speech >= 250) { L.queue.push(VV.encodeWav(s.chunks)); work(); }
       }

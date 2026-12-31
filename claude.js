@@ -274,4 +274,4 @@ class ClaudeBridge {
   }
 }
 
-module.exports = { ClaudeBridge, friendlyError, resolveClaudePath };
+module.exports = { ClaudeBridge, friendlyError, resolveClaudePath, killTree, ALWAYS_BLOCKED };

@@ -16,14 +16,17 @@
 //     screen first; Esc or moving the mouse cancels it
 // Buying, passwords and security settings still stop and ask.
 // ============================================================
+const fs = require('fs');
 const path = require('path');
+const { partialPlan } = require('./live-session');
 const { Agent, parsePlan, describe, CONTROL_RULES } = require('./agent');
 const { captureScreen, clearScreenshots } = require('./screen');
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 const LIVE_RULES = `LIVE MODE (extra rules, these win over the ones above):
-- Be quick. Short "thought". Do 1 to 4 actions per turn and keep going; don't over-plan.
+- Be quick. Write the JSON keys in this order: "status", "thought", "actions", "message". Short "thought". Do 1 to 4 actions per turn and keep going; don't over-plan.
+- The screenshot comes attached to each message (or as a file to Read if the message says so).
 - The user may talk to you while you work. Lines marked USER SAID are new instructions from them: the newest one wins, even if it changes the whole task.
 - To SHOW the user where something is without clicking, use {"type":"point","x":100,"y":200,"label":"Chart type is here"}. If they only asked where/how to do something, point at it and use status "done" with a one-line tip in "message".
 - Before an action that SENDS or POSTS something (message, email, comment, form) or DELETES something, add "hold":"what will happen" to that action, like {"type":"key","keys":"enter","hold":"Send the message to Sam"}. Violet shows a short countdown so the user can cancel. Don't use "ask" for those any more.
@@ -70,6 +73,18 @@ class LiveAgent extends Agent {
     this.thinking = false;
     this.interrupted = false;
     this.expected = null;    // where Violet last left the mouse
+    this.session = opts.session || null; // fast engine (LiveSession), optional
+    this.turnSeq = 0;
+    this.wakeThink = null;
+    this.fastBroken = false;
+  }
+
+  stop() {
+    if (!this.running) return;
+    this.stopped = true;
+    this.bridge.stop();
+    if (this.wakeThink) this.wakeThink({});
+    if (this.session) { this.session.close(); this.session.used = false; } // stop it using your plan
   }
 
   /** New words from the user while running. Returns false if not running. */
@@ -80,7 +95,11 @@ class LiveAgent extends Agent {
     this.said.push(t);
     this.emit({ type: 'step', step: 0, thought: `You said: "${t}"`, actions: [] });
     this.overlay.status(`Got it: "${t.slice(0, 60)}"`);
-    if (this.thinking) { this.interrupted = true; this.bridge.stop(); }
+    if (this.thinking) {
+      this.interrupted = true;
+      if (this.wakeThink) this.wakeThink({}); // fast engine: stop waiting, keep the process
+      else this.bridge.stop();
+    }
     return true;
   }
 
@@ -146,18 +165,144 @@ class LiveAgent extends Agent {
     this.overlay.point(p.x, p.y, String(a.label || '').slice(0, 80));
   }
 
+  /** Start the fast engine early (while you're still talking). */
+  prewarm() {
+    if (!this.session || !this.fastOk()) return;
+    if (this.session.used) { this.session.close(); this.session.used = false; }
+    this.session.start(this.liveModel());
+  }
+  /** Nobody spoke after all: let the warm engine go after a while. */
+  cool() { if (this.session && !this.running) this.session.closeSoon(45000); }
+
+  liveModel() { return this.getLive().speed !== 'normal' ? 'haiku' : (this.getSettings().normalModel || ''); }
+  /** The fast engine needs Claude (the local brain goes through the old path). */
+  fastOk() { return !!this.session && this.getSettings().brain !== 'local' && !this.fastBroken; }
+
+  /** One action with all the live checks. Returns { line, cut }. */
+  async doAction(a, shot, thought, live, delay) {
+    if (a.type === 'point') return { line: 'OK: pointed' };
+    if (this.said.length) return { line: 'Skipped the rest: the user said something new.', cut: true };
+    if (this.userHasMouse()) {
+      await this.waitForMouse();
+      return { line: 'Paused: the user moved the mouse, so the screen may have changed. Look again.', cut: true };
+    }
+    const label = describe(a);
+    const hold = holdFor(a, thought);
+    if (hold) {
+      const go = await this.countdown(hold, live.holdSec);
+      if (!go) {
+        if (this.stopped) return { line: 'Stopped.', cut: true };
+        return { line: `CANCELLED by the user: ${label} (${hold}). Don't retry it unless they ask.`, cut: true };
+      }
+    }
+    this.overlay.status(label);
+    let line;
+    try { await this.exec(a, shot); this.track(a, shot); line = `OK: ${label}`; } catch (err) { line = `FAILED: ${label} (${err.message})`; }
+    await sleep(delay);
+    return { line };
+  }
+
+  /**
+   * Ask for the next move.
+   * Fast engine: screenshot goes in the message, actions start as they stream in.
+   * Old path: a fresh `claude -p` that opens the screenshot with Read.
+   * Returns { text, error, stopped, interrupted, ran: {results, cut, count} }
+   */
+  async think({ prompt, shot, rel, model, live, delay, first }) {
+    const ran = { results: [], cut: false, count: 0, pointed: false, thought: '' };
+    this.thinking = true;
+    this.interrupted = false;
+    try {
+      if (!this.fastOk()) {
+        const text = `${prompt}\n\nScreenshot: ${rel} (${shot.width}x${shot.height}). Open it with Read, then reply with the JSON.`;
+        const res = await this.bridge.run({ input: text, model, allowedTools: ['Read'], onStatus: () => {} });
+        return { ...res, interrupted: this.interrupted, ran };
+      }
+
+      // ---- fast engine ----
+      if (first && this.session.used) { this.session.close(); this.session.used = false; }
+      this.session.start(model);
+      this.session.used = true;
+      const img = fs.readFileSync(shot.file).toString('base64');
+      let queue = Promise.resolve(), queued = 0, status = null;
+      const turnId = ++this.turnSeq;
+      const live_ = () => turnId === this.turnSeq && !this.stopped && !ran.cut;
+      const enqueue = (a) => {
+        queued++;
+        if (a.type === 'point') { try { this.point(a, shot); ran.pointed = true; } catch { /* bad x/y */ } }
+        queue = queue.then(async () => {
+          if (!live_()) return;
+          if (a.type === 'point') { ran.results.push('OK: pointed'); ran.count++; return; }
+          if (status !== 'continue') return;
+          const r = await this.doAction(a, shot, ran.thought, live, delay);
+          ran.results.push(r.line); ran.count++;
+          if (r.cut) ran.cut = true;
+        });
+      };
+      const onText = (full) => {
+        if (!live_()) return;
+        const pp = partialPlan(full);
+        if (pp.status) status = pp.status;
+        const th = /"thought"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(full);
+        if (th && !ran.thought) { try { ran.thought = JSON.parse(`"${th[1]}"`); } catch { ran.thought = th[1]; } if (ran.thought) this.overlay.status(ran.thought.slice(0, 90)); }
+        // Only act early when we already know it's a "continue" turn and know the thought
+        // (the thought is what tells a risky Enter apart from a harmless one).
+        if (!status) return;
+        for (let i = queued; i < pp.actions.length && i < 6; i++) {
+          if (status === 'continue' && ran.thought) enqueue(pp.actions[i]);
+          else if (pp.actions[i].type === 'point') enqueue(pp.actions[i]);
+          else break;
+        }
+      };
+      const text = first
+        ? `${prompt}\n\nThe screenshot is attached (${shot.width}x${shot.height}). Reply with the JSON.`
+        : `${prompt}\n\nNew screenshot attached (${shot.width}x${shot.height}). Reply with the JSON.`;
+      const turnP = this.session.turn({ text, imageB64: img, onText });
+      const stopP = new Promise((r) => { this.wakeThink = r; });
+      const res = await Promise.race([turnP, stopP]);
+      this.wakeThink = null;
+      if (this.interrupted || this.stopped) {
+        this.turnSeq++; // ignore whatever that turn still streams
+        await queue;
+        return { text: '', stopped: this.stopped, interrupted: this.interrupted, ran };
+      }
+      if (res.error && !res.text) {
+        // Couldn't use the fast engine (old Claude Code?): fall back for the rest of this task.
+        if (first) {
+          this.fastBroken = true;
+          this.session.close();
+          return this.think({ prompt, shot, rel, model, live, delay, first });
+        }
+        return { ...res, ran };
+      }
+      // Anything the stream didn't start (status came late, or not JSON while streaming)
+      const plan = parsePlan(res.text);
+      if (plan) {
+        status = plan.status;
+        if (!ran.thought) ran.thought = String(plan.thought || '');
+        for (let i = queued; i < Math.min(plan.actions.length, 6); i++) {
+          if (status === 'continue' || plan.actions[i].type === 'point') enqueue(plan.actions[i]);
+        }
+      }
+      await queue;
+      ran.early = true;
+      return { text: res.text, ran };
+    } finally { this.thinking = false; }
+  }
+
   async run(task) {
     if (this.running) return;
     this.running = true;
     this.stopped = false;
     this.said = [];
     this.expected = null;
+    this.fastBroken = false;
     const settings = this.getSettings();
     const live = this.getLive();
     const fast = live.speed !== 'normal';
     const maxSteps = Math.max(5, Math.min(150, (Number(settings.maxSteps) || 25) * 2));
-    const model = fast ? 'haiku' : settings.normalModel;
-    const delay = fast ? 90 : 180;
+    const model = this.liveModel();
+    const delay = fast ? 70 : 150;
 
     clearScreenshots(this.screensDir);
     this.overlay.show();
@@ -165,39 +310,37 @@ class LiveAgent extends Agent {
     this.setEscGuard(true);
     this.overlay.status('Live: looking…');
 
-    let feedback = null, badReplies = 0, step = 0, ended = false, pointed = false;
+    let feedback = null, badReplies = 0, step = 0, ended = false, pointed = false, sinceFresh = 0;
+    const recent = [];
 
     try {
       await this.input.start();
       while (step < maxSteps && !this.stopped) {
         step++;
-        const shot = await captureScreen(this.screensDir, `live-${step}`, this.shotWindows(), { maxWidth: fast ? 1024 : 1280, quality: fast ? 68 : 78 });
+        // Fresh fast session every 20 steps so old screenshots don't slow it down.
+        let first = step === 1;
+        if (this.fastOk() && ++sinceFresh > 20) { sinceFresh = 1; first = true; if (this.session) this.session.used = true; }
+        const shot = await captureScreen(this.screensDir, `live-${step}`, this.shotWindows(), { maxWidth: fast ? 1024 : 1280, quality: fast ? 65 : 78 });
         const rel = path.join('screens', path.basename(shot.file)).replace(/\\/g, '/');
         const heard = this.said.splice(0);
         const heardText = heard.length ? `\n\nUSER SAID (newest last):\n${heard.map(h => `- "${h}"`).join('\n')}` : '';
 
         let prompt;
-        if (step === 1) {
-          prompt = `<violet_instructions>\n${this.buildInstructions(false)}\n\n${CONTROL_RULES}\n\n${LIVE_RULES}\n</violet_instructions>\n\n` +
-            `TASK: ${task}${heardText}\n\nScreenshot: ${rel} (${shot.width}x${shot.height}). Open it with Read, then reply with the JSON.`;
+        if (first) {
+          const progress = step > 1 && recent.length ? `\n\nPROGRESS SO FAR (you already did this):\n${recent.slice(-6).map(r => `- ${r}`).join('\n')}` : '';
+          prompt = `<violet_instructions>\n${this.buildInstructions(false)}\n\n${CONTROL_RULES}\n\n${LIVE_RULES}\n</violet_instructions>\n\nTASK: ${task}${progress}${feedback && step > 1 ? `\n\nResults of your last actions:\n${feedback}` : ''}${heardText}`;
         } else {
-          prompt = `${feedback ? `Results of your last actions:\n${feedback}` : 'Keep going.'}${heardText}\n\nNew screenshot: ${rel} (${shot.width}x${shot.height}). ` +
-            'Open it with Read, then reply with the JSON.';
+          prompt = `${feedback ? `Results of your last actions:\n${feedback}` : 'Keep going.'}${heardText}`;
         }
 
-        this.thinking = true;
-        this.interrupted = false;
-        let res;
-        try {
-          res = await this.bridge.run({ input: prompt, model, allowedTools: ['Read'], onStatus: () => {} });
-        } finally { this.thinking = false; }
-
+        const res = await this.think({ prompt, shot, rel, model, live, delay, first });
         if (this.stopped) break;
-        if (this.interrupted) {
+        if (res.interrupted) {
           // Cut off mid-thought by something you said: look again with your words.
           this.interrupted = false;
           this.said.unshift(...heard);
-          feedback = 'You were interrupted by the user before you finished. Do what they just said.';
+          const did = res.ran.results.length ? `\nBefore that you did:\n${res.ran.results.join('\n')}` : '';
+          feedback = `You were interrupted by the user before you finished. Do what they just said.${did}`;
           continue;
         }
         if (res.stopped) break;
@@ -212,14 +355,19 @@ class LiveAgent extends Agent {
         badReplies = 0;
         const thought = String(plan.thought || '');
         const actions = plan.actions.slice(0, 6);
+        if (thought) recent.push(thought.slice(0, 140));
         this.emit({ type: 'step', step, thought, actions: actions.map(a => (a.type === 'point' ? `Point at ${a.x}, ${a.y}${a.label ? ` (${a.label})` : ''}` : describe(a))) });
-        if (thought) this.overlay.status(thought.slice(0, 90));
+        if (thought && !res.ran.early) this.overlay.status(thought.slice(0, 90));
 
-        // Points always show, even on done/ask ("where is the chart button?")
-        for (const a of actions) if (a.type === 'point') { try { this.point(a, shot); pointed = true; } catch { /* bad x/y */ } }
+        if (res.ran.early) {
+          // Fast engine already ran (or started) the actions while the reply streamed.
+          if (res.ran.pointed) pointed = true;
+        } else {
+          // Old path: points always show, even on done/ask
+          for (const a of actions) if (a.type === 'point') { try { this.point(a, shot); pointed = true; } catch { /* bad x/y */ } }
+        }
 
         if (plan.status === 'done' || plan.status === 'ask') {
-          // Something new was said while it was finishing? Then it isn't done.
           if (this.said.length && plan.status === 'done') { feedback = 'You said done, but the user just said something new.'; continue; }
           const msg = String(plan.message || (plan.status === 'done' ? 'Done!' : 'I need your input to continue.'));
           this.emit({ type: 'delta', text: msg });
@@ -228,41 +376,19 @@ class LiveAgent extends Agent {
           break;
         }
 
-        const results = [];
-        let cutShort = false;
-        for (const a of actions) {
-          if (this.stopped) break;
-          if (a.type === 'point') { results.push('OK: pointed'); continue; }
-          if (this.said.length) { results.push('Skipped the rest: the user said something new.'); cutShort = true; break; }
-          if (this.userHasMouse()) {
-            await this.waitForMouse();
-            results.push('Paused: the user moved the mouse, so the screen may have changed. Look again.');
-            cutShort = true;
-            break;
+        let results = res.ran.results, cutShort = res.ran.cut;
+        if (!res.ran.early) {
+          results = [];
+          for (const a of actions) {
+            if (this.stopped) break;
+            const r = await this.doAction(a, shot, thought, live, delay);
+            results.push(r.line);
+            if (r.cut) { cutShort = true; break; }
           }
-          const label = describe(a);
-          const hold = holdFor(a, thought);
-          if (hold) {
-            const go = await this.countdown(hold, live.holdSec);
-            if (!go) {
-              if (this.stopped) break;
-              results.push(`CANCELLED by the user: ${label} (${hold}). Don't retry it unless they ask.`);
-              cutShort = true;
-              break;
-            }
-          }
-          this.overlay.status(label);
-          try {
-            await this.exec(a, shot);
-            this.track(a, shot);
-            results.push(`OK: ${label}`);
-          } catch (err) {
-            results.push(`FAILED: ${label} (${err.message})`);
-          }
-          await sleep(delay);
         }
+        if (this.stopped) break;
         feedback = results.length ? results.join('\n') : 'You sent no actions.';
-        if (!cutShort) await sleep(fast ? 150 : 300);
+        if (!cutShort) await sleep(fast ? 120 : 250);
       }
 
       if (this.stopped) this.emit({ type: 'delta', text: 'Stopped. You have control back.' });
@@ -277,9 +403,11 @@ class LiveAgent extends Agent {
       this.overlay.hide();
       this.running = false;
       this.thinking = false;
+      if (this.session) this.session.closeSoon(90000); // stays warm a bit for a follow-up
       this.emit({ type: 'done' });
     }
   }
 }
 
-module.exports = { LiveAgent, LIVE_RULES, holdFor, isStopWords, RISKY_RE };
+module.exports = { LiveAgent, partialPlan, LIVE_RULES, holdFor, isStopWords, RISKY_RE };
+
