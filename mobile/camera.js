@@ -149,6 +149,19 @@
     say('Hold the card flat, fill the frame, no glare…');
     setTimeout(() => app.sendText('Scan this card: what is it, what is it worth ungraded, and is it worth grading?', { mode: 'card' }), 600);
   });
+  // Ask on PC: this frame goes to the desktop chat (handy for wiring, screens, parts)
+  if ($('cam-pc')) $('cam-pc').addEventListener('click', async () => {
+    const img = frame(); if (!img) return;
+    const q = prompt('Question for Violet on your PC (or leave empty to just attach it there):', '');
+    if (q === null) return;
+    try {
+      const res = await app.api('/api/x/pcchat', { method: 'POST', json: { text: q.trim(), image: img, send: !!q.trim() } });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'The computer said no.');
+      say(q.trim() ? 'Sent to your PC. The answer shows up there.' : 'It\'s in the chat box on your PC.');
+      app.native({ haptic: 'success' });
+    } catch (e) { say('Couldn\'t send to your PC: ' + e.message); }
+  });
   // Sell helper: identify it, look up recent SOLD prices, write the listing
   if ($('cam-sell')) $('cam-sell').addEventListener('click', () => {
     if (app.isBusy()) return;

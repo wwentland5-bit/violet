@@ -1370,3 +1370,21 @@ async function init() {
 }
 
 // init() is called at the end of v2.js
+
+
+// ============================================================
+// Phone → "Ask on PC": a photo/screenshot from the phone lands in this chat
+// box (and is sent right away when the phone included a question).
+// ============================================================
+if (window.violet && window.violet.labs) window.violet.labs.on('phone:to-chat', async (m) => {
+  try {
+    if (m.image) {
+      const blob = await (await fetch(m.image)).blob();
+      await addPhotos([new File([blob], 'from-phone.jpg', { type: blob.type || 'image/jpeg' })]);
+    }
+    if (m.text) { inputEl.value = m.text; inputEl.dispatchEvent(new Event('input')); }
+    toast('📱 From your phone' + (m.send ? ': asking now…' : '. Add a question and send.'));
+    if (m.send && !busy) sendBtn.click();
+    inputEl.focus();
+  } catch (e) { toast('Couldn\'t add the photo from your phone: ' + e.message); }
+});

@@ -1846,3 +1846,18 @@ body.custom-ui-on .app .shell { visibility: hidden; }
 .tmi-report p { margin: 6px 0; }
 .tmi-report li { margin: 2px 0 2px 18px; }
 #tmi-goal { resize: vertical; font: inherit; }
+
+/* Ask my files / Sensors / Downloads */
+.tf-hit { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 6px 0; }
+.tf-hit .hint { margin: 0; font-size: 11px; overflow-wrap: anywhere; }
+.tf-text { white-space: pre-wrap; font-size: 13px; margin: 6px 0 2px; max-height: 9em; overflow: auto; }
+.ts2-card.warn { border-color: #f5a524; }
+.ts2-card.bad { border-color: #e5484d; }
+.ts2-big { display: grid; min-width: 86px; }
+.ts2-big b { font-size: 24px; line-height: 1.1; }
+.ts2-big span { color: var(--muted); font-size: 13px; }
+.ts2-charts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 6px 0; }
+.ts2-charts canvas { width: 100%; height: 60px; display: block; }
+.custom-instr { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--input-bg, var(--panel)); color: var(--text); font: inherit; resize: vertical; }
+.auto-opts { padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; margin: 8px 0 14px; }
+.pill#btn-mode.on { border-color: var(--accent); color: var(--accent); }

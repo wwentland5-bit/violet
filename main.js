@@ -147,7 +147,15 @@ const DEFAULT_SETTINGS = {
   lowPower: true,          // pause animated themes while Violet is hidden
   reduceMotion: false,
   allowWebSearch: true,
-  brain: 'claude',         // 'claude' (Claude Code, Pro plan) or 'local' (Ollama / LM Studio on this PC)
+  brain: 'claude',         // 'claude' (Claude Code, Pro plan), 'local' (Ollama / LM Studio on this PC) or 'auto' (route.js picks per message)
+  autoBackground: 'local', // in Auto: missions/routines/deal searches use 'local', 'claude' or 'auto'
+  autoLean: 'claude',      // in Auto: medium questions go to 'claude' or 'local'
+  routeStats: null,        // {week, local, claude}
+  customInstructions: '',  // your own rules, added to every brain's instructions
+  ragOn: true, ragFolders: [], ragEmbed: true, ragModel: 'embeddinggemma',   // Ask my files (rag.js)
+  tempUnit: 'F',           // sensors
+  tidyOn: false, tidyAuto: false, tidyDays: 14, tidyHugeGB: 1,              // Downloads cleaner
+  chatMode: 'normal',      // 'normal' | 'coding' | 'quick' | 'teach'
   localUrl: 'http://127.0.0.1:11434',  // Ollama; LM Studio is http://127.0.0.1:1234/v1
   localModel: '',          // e.g. gemma3:12b
   localShare: false,       // let my other computers (same Tailscale account) use this computer's local AI
@@ -461,6 +469,14 @@ function buildInstructions(deep) {
   text += '\n\n' + PROGRESS_PROMPT + '\n\n' + SUGGEST_PROMPT + '\n\n' + ROUTINE_PROMPT;
   if (settings.printer && settings.printer.on) text += '\n\n' + printerSummary(printerStatus()) + ' (Live status of Wyatt\'s 3D printer: use it if asked about the print. Violet can only watch it, not control it.)';
   if (labs) text += '\n\n' + labs.promptBlock();
+  // Mode (pill under the chat box) + the user's own rules: added last so they win
+  const MODE_TEXT = {
+    coding: 'MODE: Coding. Give complete, working code (no placeholders), say which file each part goes in, list libraries, give step-by-step run commands, and warn about what could break.',
+    quick: 'MODE: Quick. Answer in as few words as possible: the answer first, at most 3 short lines unless asked for more. No extras.',
+    teach: 'MODE: Teach me. Explain the idea behind each step while building, with a concrete example, and mention one common mistake. Keep it friendly and short.'
+  };
+  if (MODE_TEXT[settings.chatMode]) text += '\n\n' + MODE_TEXT[settings.chatMode];
+  if (settings.customInstructions && settings.customInstructions.trim()) text += `\n\nWYATT'S OWN INSTRUCTIONS (follow these over the defaults above):\n${settings.customInstructions.trim().slice(0, 4000)}`;
   if (deep) text += DEEP_INSTRUCTIONS;
   return text;
 }
@@ -1161,7 +1177,19 @@ async function phoneChatImport(hosts) {
 
 /** A message from the phone app: same Violet (memory, reminders, dashboard, calls), its own chat. */
 async function runPhoneChat(text, onText, opts = {}) {
-  if (!phoneBridge) { phoneBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-phone.json') }); phoneBridge.guardFile = bridge.guardFile; }
+  // "/claude …" or "/local …": this one message goes to that brain (Auto mode)
+  const forceM = /^\s*\/(claude|local)\b\s*/i.exec(String(text || ''));
+  const forceBrain = forceM ? forceM[1].toLowerCase() : null;
+  if (forceM && String(text).slice(forceM[0].length).trim()) text = String(text).slice(forceM[0].length);
+  // "/mode coding" from the phone
+  const modeM = /^\s*\/mode\s+(normal|coding|code|quick|short|teach(?: me)?)\s*$/i.exec(String(text || ''));
+  if (modeM) {
+    settings.chatMode = { code: 'coding', short: 'quick', 'teach me': 'teach' }[modeM[1].toLowerCase()] || modeM[1].toLowerCase();
+    saveSettings(); send('settings:changed', settings);
+    const msg = `${{ normal: 'Normal', coding: 'Coding', quick: 'Quick', teach: 'Teach me' }[settings.chatMode]} mode is on (computer and phone).`;
+    onText(msg); return { text: msg, error: null, cards: [], suggest: [] };
+  }
+  if (!phoneBridge) { phoneBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-phone.json'), onRoute: routeStat }); phoneBridge.guardFile = bridge.guardFile; }
   if (phoneBridge.busy) return { error: 'Violet is still answering your last message.' };
   // "Brief me" / "good morning" (also from the watch): answered right away, no AI needed
   if (labs && (labs.isBrief(text) || labs.isRecap(text)) && !(opts.images && opts.images.length)) {
@@ -1174,7 +1202,8 @@ async function runPhoneChat(text, onText, opts = {}) {
   phoneBridge.sessionId = phoneChat.sessionId || null;
   // Chat copied from another computer: this AI hasn't seen it, so hand it the recent part once
   const earlier = chatFollow.earlierContext(phoneChat);
-  const instructions = buildInstructions(false) +
+  const fromFiles = labs ? await labs.files.contextFor(text).catch(() => '') : '';   // Ask my files: matching passages from his own documents
+  const instructions = buildInstructions(false) + (fromFiles ? '\n\n' + fromFiles : '') +
     '\n\nThe user is talking to you from the Violet app on their iPhone, often by voice. Keep answers short and easy to listen to ' +
     '(2-5 sentences unless they ask for more). Dashboard widgets you add appear on their PC.';
   const tools = settings.allowWebSearch ? ['WebSearch', 'WebFetch'] : [];
@@ -1198,7 +1227,7 @@ async function runPhoneChat(text, onText, opts = {}) {
   const pid = progress.start(text, 'phone');
   const res = await phoneBridge.run({
     input: `<violet_instructions>\n${instructions}${earlier}\n</violet_instructions>\n\n${text}${extra}`,
-    model: settings.normalModel, allowedTools: tools, addDirs: [],
+    model: settings.normalModel, allowedTools: tools, addDirs: [], forceBrain,
     onText: (t) => { progress.text(pid, t); onText(t); }, onStatus: (s) => progress.step(pid, extra && /screen/i.test(s) ? 'Looking at the picture…' : s)
   }).catch((err) => ({ text: '', error: err.message }));
   progress.finish(pid, !res.error || !!res.text, res.error && !res.text ? res.error : '');
@@ -1375,7 +1404,7 @@ function stopRemoteLocal() {
   settings.localUrl = saved.localUrl || 'http://127.0.0.1:11434';
   settings.localModel = saved.localModel || '';
   settings.localDeepModel = saved.localDeepModel || '';
-  settings.brain = saved.brain === 'local' && saved.localModel ? 'local' : 'claude';
+  settings.brain = (saved.brain === 'local' || saved.brain === 'auto') && saved.localModel ? saved.brain : 'claude';
   settings.localRemote = null;
   settings.localSaved = null;
   saveSettings();
@@ -1573,7 +1602,7 @@ function applyRoutineTags(text) {
 /** One automatic run (fresh conversation each time, one at a time) */
 function runRoutineAI(r) {
   const job = routineQueue.then(async () => {
-    if (!routineBridge) { routineBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-routines.json') }); routineBridge.guardFile = bridge.guardFile; }
+    if (!routineBridge) { routineBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-routines.json'), role: 'background', onRoute: routeStat }); routineBridge.guardFile = bridge.guardFile; }
     routineBridge.sessionId = null;
     const instructions = buildInstructions(false) + '\n\n' + routinePrompt(r);
     const pid = progress.start(r.name, 'routine');
@@ -1586,11 +1615,19 @@ function runRoutineAI(r) {
   routineQueue = job.catch(() => {});
   return job;
 }
+/** Auto brain: how many answers each brain gave (per week, for Settings → Brain) */
+function routeStat(brain) {
+  const wk = new Date(); wk.setDate(wk.getDate() - wk.getDay()); const key = wk.toISOString().slice(0, 10);
+  const st = settings.routeStats && settings.routeStats.week === key ? settings.routeStats : { week: key, local: 0, claude: 0 };
+  st[brain === 'local' ? 'local' : 'claude']++;
+  settings.routeStats = st;
+  clearTimeout(routeStat.t); routeStat.t = setTimeout(() => saveSettings(), 5000);
+}
 let missionBlocker = null;   // keeps the computer awake while a mission is running
 /** One mission check or report: reads files (project folder) + web, never runs commands or edits files */
 function runMissionAI({ prompt, folder, label }) {
   const job = routineQueue.then(async () => {
-    if (!routineBridge) { routineBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-routines.json') }); routineBridge.guardFile = bridge.guardFile; }
+    if (!routineBridge) { routineBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-routines.json'), role: 'background', onRoute: routeStat }); routineBridge.guardFile = bridge.guardFile; }
     routineBridge.sessionId = null;
     const tools = ['Read', 'Glob', 'Grep', ...(settings.allowWebSearch ? ['WebSearch', 'WebFetch'] : [])];
     const pid = progress.start(label || 'Mission', 'routine');
@@ -1607,7 +1644,7 @@ function runMissionAI({ prompt, folder, label }) {
 /** A background AI job with web search (deal searches): same queue as routines, returns the raw text */
 function askWithWeb(prompt, label) {
   const job = routineQueue.then(async () => {
-    if (!routineBridge) { routineBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-routines.json') }); routineBridge.guardFile = bridge.guardFile; }
+    if (!routineBridge) { routineBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-routines.json'), role: 'background', onRoute: routeStat }); routineBridge.guardFile = bridge.guardFile; }
     routineBridge.sessionId = null;
     const pid = progress.start(label || 'Web search', 'routine');
     const res = await routineBridge.run({ input: `<violet_instructions>\nYou are a careful shopping researcher. Use web search and open pages to check real, current prices. Never invent listings or links. Follow the output format exactly.\n</violet_instructions>\n\n${prompt}`,
@@ -1623,7 +1660,7 @@ function askWithWeb(prompt, label) {
 /** "Ask Violet over the mesh": short answer, web search allowed, same queue as routines */
 function askFromMesh(question, who) {
   const job = routineQueue.then(async () => {
-    if (!routineBridge) { routineBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-routines.json') }); routineBridge.guardFile = bridge.guardFile; }
+    if (!routineBridge) { routineBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-routines.json'), role: 'background', onRoute: routeStat }); routineBridge.guardFile = bridge.guardFile; }
     routineBridge.sessionId = null;
     const instructions = buildInstructions(false) + `\n\nThe user (${who}) is asking over a Meshtastic radio mesh, probably with no internet on their side. ` +
       'Answer in plain text, under 400 characters, no markdown, no links, no hidden tags. Be direct and useful.';
@@ -1673,6 +1710,9 @@ function setupIpc() {
 
   // Normal chat (optionally with a screenshot attached via Look)
   ipcMain.handle('chat:send', async (_e, { text, deep, withScreen, attachPage, dash, images }) => {
+    const forceM = /^\s*\/(claude|local)\b\s*/i.exec(String(text || ''));
+    const forceBrain = forceM ? forceM[1].toLowerCase() : null;
+    if (forceM && String(text).slice(forceM[0].length).trim()) text = String(text).slice(forceM[0].length);
     if (isBusy()) return { ok: false, error: 'Violet is still busy.' };
     if (typeof text !== 'string' || !text.trim()) return { ok: false, error: 'Empty message.' };
 
@@ -1736,14 +1776,15 @@ function setupIpc() {
     }
     useChatSession();
 
-    const instructions = buildInstructions(deep) + (dash ? '\n\n' + dashboard.promptBlock() : '');
+    const fromFiles = labs ? await labs.files.contextFor(text).catch(() => '') : '';   // Ask my files
+    const instructions = buildInstructions(deep) + (dash ? '\n\n' + dashboard.promptBlock() : '') + (fromFiles ? '\n\n' + fromFiles : '');
     const input = `<violet_instructions>\n${instructions}\n</violet_instructions>\n\n${text.trim()}${extra}`;
     const pid = progress.start(text, 'computer');
     bridge.run({
       input,
       model: deep ? settings.deepModel : settings.normalModel,
       allowedTools: [...new Set(tools)],
-      addDirs,
+      addDirs, deep: !!deep, forceBrain,
       onText: (t) => { progress.text(pid, t); emit({ type: 'delta', text: t }); },
       onStatus: (s) => { progress.step(pid, s); emit({ type: 'status', text: deep && s === 'Thinking…' ? 'Thinking deeply…' : s }); }
     }).catch((err) => ({ text: '', error: err.message })).then((res) => {
@@ -2312,7 +2353,7 @@ if (!app.requestSingleInstanceLock()) {
       } catch (err) { logError('Move to Applications', err); }
     }
 
-    bridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-chats.json') });
+    bridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-chats.json'), onRoute: routeStat });
     // Claude Code deny rules for protected places (Windows, Program Files, password stores…)
     try {
       const { writeGuardFile, protectedPlaces } = require('./protect');
@@ -2522,6 +2563,35 @@ if (!app.requestSingleInstanceLock()) {
       },
       folderOk: (d) => (projects ? projects.folderProblem(d) : null),
       defaultFolder: () => (projects && projects.root) || '',
+      embed: async (texts) => {
+        // Meaning search uses your local Ollama's embedding model (nothing leaves this computer)
+        const url = localModelMod.cleanUrl(settings.localUrl);
+        if (localModelMod.apiKind(url) !== 'ollama') throw new Error('needs Ollama');
+        const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 120000);
+        try {
+          const res = await fetch(`${url}/api/embed`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: settings.ragModel || 'embeddinggemma', input: texts, truncate: true }), signal: ctl.signal });
+          if (!res.ok) { let m = `Ollama said ${res.status}`; try { const j = await res.json(); if (j.error) m = /not found/i.test(j.error) ? `run "ollama pull ${settings.ragModel || 'embeddinggemma'}" first` : j.error; } catch { } throw new Error(m); }
+          return (await res.json()).embeddings || [];
+        } catch (e) { throw new Error(/fetch failed|ECONNREFUSED|abort/i.test(e.message) ? 'Ollama isn\'t running' : e.message); }
+        finally { clearTimeout(t); }
+      },
+      trash: (p) => shell.trashItem(p),
+      firmwarePath: () => {
+        // The ESP32 sketch, copied out of the app so you can open it in Arduino IDE
+        const src = path.join(__dirname, 'firmware', 'violet-sensor', 'violet-sensor.ino');
+        const dir = path.join(app.getPath('documents'), 'Violet', 'firmware', 'violet-sensor');
+        fs.mkdirSync(dir, { recursive: true });
+        const to = path.join(dir, 'violet-sensor.ino');
+        if (!fs.existsSync(to)) fs.writeFileSync(to, fs.readFileSync(src));
+        return to;
+      },
+      toDesktopChat: async (text, image, sendNow) => {
+        // Phone → "Ask on PC": the photo lands in the desktop chat box (and sends if there's a question)
+        if (!win || win.isDestroyed()) throw new Error('Violet\'s window is closed on the computer.');
+        if (win.isMinimized()) win.restore();
+        win.show(); win.focus();
+        send('phone:to-chat', { text, image: /^data:image\/(jpeg|png|webp);base64,/.test(image) && image.length < 12e6 ? image : '', send: sendNow && !!text });
+      },
       postReport: (m, rep) => {
         // The report also lands in the phone chat, so you can ask follow-up questions there
         phoneChat.messages = [...(phoneChat.messages || []), { role: 'assistant', text: `📋 **${m.title}**: report\n\n${rep.text}`, at: Date.now() }].slice(-60);
@@ -2538,6 +2608,7 @@ if (!app.requestSingleInstanceLock()) {
       pickFolder: async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); return r.canceled ? '' : r.filePaths[0]; }
     });
     labs.start();
+    LocalTools.fileBrain = labs.files;   // the local model's SearchMyFiles tool
     cardBook = new Cards({ file: path.join(USER_DIR, 'cards.json'), csvFile: path.join(app.getPath('documents'), 'Violet', 'Card collection.csv') });
     routines = new Routines({ file: path.join(USER_DIR, 'routines.json'), runAI: runRoutineAI, notify: routineNotify, onChange: (list) => send('routines:changed', list) });
     routines.start();

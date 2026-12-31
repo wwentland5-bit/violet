@@ -89,7 +89,7 @@
       <div class="cam-bottom">
         <button type="button" class="cam-pill" id="cam-what">What's this?</button>
         <button type="button" class="cam-mic" id="cam-mic" aria-label="Talk"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-        <div class="cam-col"><button type="button" class="cam-pill" id="cam-card">Scan card</button><button type="button" class="cam-pill" id="cam-sell">Sell it</button></div>
+        <div class="cam-col"><button type="button" class="cam-pill" id="cam-card">Scan card</button><button type="button" class="cam-pill" id="cam-sell">Sell it</button><button type="button" class="cam-pill" id="cam-pc">Ask on PC</button></div>
       </div>
     </section>
 
@@ -195,6 +195,11 @@
     <div class="sheet-body" id="cc-panel">
       <div class="mb-card" id="mb-card" hidden><b id="mb-hello"></b><div class="x-sub" id="mb-home"></div><div id="mb-list"></div><button type="button" class="btn-soft mb-recap-btn" id="mb-recap-btn">Weekly recap</button></div>
       <div class="mb-card mb-recap" id="mr-card" hidden><b>Your last 7 days</b><div id="mr-list"></div></div>
+
+      <div class="mmode-row"><span>Answer style</span>
+        <select id="mmode"><option value="normal">Normal</option><option value="coding">Coding</option><option value="quick">Quick</option><option value="teach">Teach me</option></select></div>
+
+      <div id="msn-wrap" hidden><h3>Enclosures</h3><div id="msn-list"></div></div>
 
       <h3>Missions</h3>
       <div id="mmi-list"></div>
@@ -322,6 +327,7 @@
       </div>
 
       <h3>Send to computer</h3>
+      <div class="cc-row"><label class="cc-btn wide sx-file">📸 Ask about a photo on PC<input type="file" id="spc-file" accept="image/*" hidden></label></div>
       <form class="x-mem-add" id="sx-form"><input id="sx-text" placeholder="Text or link → computer clipboard" autocomplete="off"><button type="submit">Send</button></form>
       <div class="cc-row">
         <button class="cc-btn wide" id="sx-paste" type="button">Send my clipboard</button>

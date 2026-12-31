@@ -36,6 +36,8 @@ const DEFS = {
       case_insensitive: { type: 'boolean' }, output_mode: { type: 'string', enum: ['files_with_matches', 'content', 'count'], description: 'Default files_with_matches' } }, required: ['pattern'] } },
   WebSearch: { description: 'Search the web. Returns titles, links and snippets. Use WebFetch to read a result.',
     parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
+  SearchMyFiles: { description: 'Search INSIDE Wyatt\'s own documents, manuals, notes and code (the folders he picked for "Ask my files"). Returns the best matching passages with file names. Use it for questions about his own stuff.',
+    parameters: { type: 'object', properties: { query: { type: 'string', description: 'What to look for, in plain words' } }, required: ['query'] } },
   WebFetch: { description: 'Open a web page (http/https) and return its readable text.',
     parameters: { type: 'object', properties: { url: { type: 'string' }, prompt: { type: 'string', description: 'What you are looking for on the page (optional)' } }, required: ['url'] } }
 };
@@ -126,6 +128,11 @@ class LocalTools {
         case 'Grep': return this.grep(args);
         case 'WebSearch': return await this.webSearch(args);
         case 'WebFetch': return await this.webFetch(args);
+        case 'SearchMyFiles': {
+          const fb = LocalTools.fileBrain; if (!fb) return 'Ask my files is not set up (Settings → Tools → Ask my files).';
+          const hits = await fb.search(String(args.query || ''), 6);
+          return hits.length ? hits.map(h => `--- ${h.file}\n${h.text.slice(0, 1200)}`).join('\n') : `Nothing about "${args.query}" in his files.`;
+        }
         default: return `Error: there is no tool called ${name}. Tools you have: ${SUPPORTED.join(', ')}.`;
       }
     } catch (e) { return 'Error: ' + e.message; }

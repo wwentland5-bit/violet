@@ -400,7 +400,7 @@
 
       <div class="tab-panel" data-panel="tools" hidden>
         <nav class="tl-nav" id="tl-nav">
-          <a href="#tl-missions">Missions</a><a href="#tl-brief">Brief</a><a href="#tl-find">Find</a><a href="#tl-clips">Clipboard</a><a href="#tl-prints">Prints</a>
+          <a href="#tl-missions">Missions</a><a href="#tl-files">Ask my files</a><a href="#tl-sensors">Sensors</a><a href="#tl-tidy">Downloads</a><a href="#tl-brief">Brief</a><a href="#tl-find">Find</a><a href="#tl-clips">Clipboard</a><a href="#tl-prints">Prints</a>
           <a href="#tl-snake">Snake</a><a href="#tl-games">Game servers</a><a href="#tl-net">Network</a><a href="#tl-mesh">Mesh</a>
           <a href="#tl-sec">Security</a><a href="#tl-home">Home &amp; away</a><a href="#tl-health">PC health</a><a href="#tl-models">3D models</a>
           <a href="#tl-gt">Game time</a><a href="#tl-deals">Buy &amp; sell</a><a href="#tl-photos">Photo backup</a><a href="#tl-recap">Weekly recap</a>
@@ -513,6 +513,63 @@
               <p class="hint">Missions can read files and search the web, but never run commands or change anything. With no stop time, a mission ends after its report (or after 12 hours).</p>
             </div>
           </details>
+        </section>
+
+        <section class="tl-sec" id="tl-files">
+          <h3>Ask my files</h3>
+          <p class="hint">Search what's <b>inside</b> your documents, manuals, notes and code. Violet reads the folders you pick (text, code, CSV, HTML and PDFs with real text) and keeps a private index on this computer. Every chat (computer, phone, missions) quietly gets the best matching passages, with the file name.</p>
+          <div class="tl-row"><input id="tf-q" class="tl-in grow" placeholder="Ask about your files, like: P1S nozzle torque" autocomplete="off"><button class="btn small" id="tf-go">Search</button></div>
+          <div id="tf-results"></div>
+          <div class="tl-stats" id="tf-stats"></div>
+          <div id="tf-folders" class="tl-list"></div>
+          <div class="tl-row">
+            <button class="btn ghost small" id="tf-add">Add a folder…</button>
+            <button class="btn ghost small" id="tf-build">Update index now</button>
+            <label class="toggle"><input type="checkbox" id="tf-on"><span>Use my files in chats</span></label>
+            <label class="toggle"><input type="checkbox" id="tf-embed"><span>Meaning search (Ollama)</span></label>
+          </div>
+          <p class="hint">Meaning search finds things even when the words differ ("hotend" vs "nozzle"). It needs Ollama plus an embedding model: <code class="copy">ollama pull embeddinggemma</code>. Without it, keyword search still works. Scanned PDFs (pictures of pages) have no text to read.</p>
+        </section>
+
+        <section class="tl-sec" id="tl-sensors">
+          <h3>Sensors</h3>
+          <p class="hint">ESP32 temperature/humidity sensors in your enclosures. Violet reads them every minute over your home Wi-Fi, graphs the last 24 hours, and alerts you (computer + phone) if a tank stays too hot or cold for 10 minutes, or a sensor stops answering (power out, heat source on the same plug, Wi-Fi down).</p>
+          <div id="ts2-list"></div>
+          <details class="tl-more" id="ts2-add"><summary>Add a sensor</summary>
+            <div class="tl-form">
+              <label class="tl-field">Name <input id="ts2-name" class="tl-in" placeholder="Tank 1"></label>
+              <label class="tl-field">Address <span class="tl-row"><input id="ts2-url" class="tl-in grow" placeholder="192.168.1.60  or  violet-sensor-1.local"><button class="btn ghost small" id="ts2-test">Test</button></span></label>
+              <div class="tl-row">
+                <label class="tl-field">Min temp <input id="ts2-mint" class="tl-in tl-num" inputmode="decimal"></label>
+                <label class="tl-field">Max temp <input id="ts2-maxt" class="tl-in tl-num" inputmode="decimal"></label>
+                <label class="tl-field">Min humidity % <input id="ts2-minh" class="tl-in tl-num" inputmode="decimal"></label>
+                <label class="tl-field">Max humidity % <input id="ts2-maxh" class="tl-in tl-num" inputmode="decimal"></label>
+              </div>
+              <div class="tl-row"><button class="btn small" id="ts2-save">Add sensor</button><span class="hint" id="ts2-msg"></span></div>
+              <p class="hint">Set the ranges from your snake's care sheet (warm side vs. cool side probes can be two sensors). Works with Violet's ESP32 sketch, ESPHome and Tasmota sensors.</p>
+            </div>
+          </details>
+          <div class="tl-row">
+            <button class="btn ghost small" id="ts2-fw">Get the ESP32 sketch</button>
+            <label class="tl-field">Units <select id="ts2-unit" class="tl-in"><option value="F">°F</option><option value="C">°C</option></select></label>
+          </div>
+        </section>
+
+        <section class="tl-sec" id="tl-tidy">
+          <h3>Downloads cleaner</h3>
+          <p class="hint">Sorts older files in Downloads into folders (Installers, Archives, Images, Videos, Music, Documents, 3D models, Code, Other) and finds duplicates and huge forgotten files. It only <b>moves</b> files; nothing is deleted unless you click "Recycle Bin" on one yourself, and you can undo a tidy.</p>
+          <div class="tl-row">
+            <button class="btn small" id="tt-plan">Preview</button>
+            <button class="btn ghost small" id="tt-apply">Tidy now</button>
+            <button class="btn ghost small" id="tt-undo" disabled>Undo last tidy</button>
+            <button class="btn ghost small" id="tt-open">Open Downloads</button>
+          </div>
+          <div class="tl-row">
+            <label class="toggle"><input type="checkbox" id="tt-on"><span>Check every Sunday</span></label>
+            <label class="toggle"><input type="checkbox" id="tt-auto"><span>…and tidy automatically (otherwise just tell me)</span></label>
+            <label class="tl-field">Sort files older than <select id="tt-days" class="tl-in"><option value="3">3 days</option><option value="7">a week</option><option value="14">2 weeks</option><option value="30">a month</option></select></label>
+          </div>
+          <div id="tt-box"></div>
         </section>
 
         <section class="tl-sec" id="tl-brief">
@@ -786,7 +843,21 @@
           <label class="brain-card"><input type="radio" name="brain" value="local" id="brain-local">
             <span class="bc-title">Local model</span>
             <span class="bc-sub">Runs on this PC. Private and free. Same tools as Claude: reads your project files and searches the web (Violet runs them).</span></label>
+          <label class="brain-card"><input type="radio" name="brain" value="auto" id="brain-auto">
+            <span class="bc-title">Auto</span>
+            <span class="bc-sub">Picks per message: quick stuff on the local model, code, projects and research on Claude. Saves your Pro plan.</span></label>
         </div>
+        <div class="auto-opts" id="auto-opts" hidden>
+          <label class="field"><span>Medium questions</span><select id="set-auto-lean"><option value="claude">Claude (smarter)</option><option value="local">Local model (saves more)</option></select></label>
+          <label class="field"><span>Missions, routines, deal searches</span><select id="set-auto-bg"><option value="local">Local model (free)</option><option value="auto">Auto, like chat</option><option value="claude">Claude</option></select></label>
+          <p class="hint" id="auto-stats"></p>
+          <p class="hint">Want a specific brain for one message? Start it with <b>/claude</b> or <b>/local</b>. Deepthink always uses Claude. If the local model isn't running, Auto uses Claude.</p>
+        </div>
+
+        <h3>Your instructions</h3>
+        <p class="hint">Rules every brain follows, on every message (computer, phone, missions). For example: "Don't repeat yourself. Answer questions directly. Give complete code."</p>
+        <textarea id="set-custom-instr" class="custom-instr" rows="6" placeholder="Write your rules here…" spellcheck="true"></textarea>
+        <p class="hint">Quick modes: pick one with the <b>Mode</b> button under the chat box (Normal, Coding, Quick, Teach me).</p>
 
         <h3>Share between your computers</h3>
         <div class="ls-card">
@@ -1076,6 +1147,10 @@
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
               <span>Browse</span>
             </button>
+            <button class="pill" id="btn-mode" title="Mode: how Violet answers (click to switch)">
+              <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h6"/></svg>
+              <span id="btn-mode-label">Normal</span>
+            </button>
             <button class="pill" id="btn-control" title="Control: let Violet use your mouse and keyboard (asks first)">
               <svg viewBox="0 0 24 24"><path d="M4 3l7 17 2.5-7.5L21 10z"/></svg>
               <span>Control</span>
@@ -1238,6 +1313,7 @@
   <script src="tools.js"></script>
   <script src="tools2.js"></script>
   <script src="missions-ui.js"></script>
+  <script src="tools3.js"></script>
   <script src="health.js"></script>
 </body>
 </html>

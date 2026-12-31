@@ -264,7 +264,7 @@ class PhoneServer {
       const L = this.labsApi && this.labsApi();
       if (!L) return this.json(res, 503, { error: 'Violet is still starting.' });
       try {
-        const body = req.method === 'POST' ? await this.readJson(req, 100000) : null;
+        const body = req.method === 'POST' ? await this.readJson(req, p === '/api/x/pcchat' ? 12 * 1024 * 1024 : 100000) : null;   // photos for "Ask on PC" are bigger
         return this.json(res, 200, await L.xApi(p.slice(7), req.method, url.searchParams, body));
       } catch (err) { return this.json(res, err.status || 400, { error: err.message }); }
     }

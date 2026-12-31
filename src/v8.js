@@ -23,9 +23,9 @@
       });
       title.after(badge);
     }
-    const local = settings && settings.brain === 'local';
-    badge.hidden = !local;
-    badge.textContent = local ? `Local · ${settings.localModel || 'no model'}` : '';
+    const local = settings && settings.brain === 'local', auto = settings && settings.brain === 'auto';
+    badge.hidden = !local && !auto;
+    badge.textContent = local ? `Local · ${settings.localModel || 'no model'}` : auto ? 'Auto brain' : '';
   }
 
   function showStatus(text, bad) {
@@ -36,8 +36,15 @@
 
   function fill() {
     if (!settings) return;
-    $('brain-claude').checked = settings.brain !== 'local';
+    $('brain-claude').checked = settings.brain !== 'local' && settings.brain !== 'auto';
     $('brain-local').checked = settings.brain === 'local';
+    $('brain-auto').checked = settings.brain === 'auto';
+    $('auto-opts').hidden = settings.brain !== 'auto';
+    $('set-auto-lean').value = settings.autoLean || 'claude';
+    $('set-auto-bg').value = settings.autoBackground || 'local';
+    const st = settings.routeStats;
+    $('auto-stats').textContent = st && (st.local + st.claude) ? `This week: ${st.local} answers from the local model, ${st.claude} from Claude (${Math.round(100 * st.local / (st.local + st.claude))}% saved from your Pro plan).` : '';
+    if (document.activeElement !== $('set-custom-instr')) $('set-custom-instr').value = settings.customInstructions || '';
     const url = settings.localUrl || PRESETS[0];
     const preset = PRESETS.includes(url) ? url : 'custom';
     $('set-local-preset').value = preset;
@@ -86,20 +93,38 @@
 
   window.setupV8 = function () {
     // Brain choice
-    for (const id of ['brain-claude', 'brain-local']) {
+    for (const id of ['brain-claude', 'brain-local', 'brain-auto']) {
       $(id).addEventListener('change', async (e) => {
         if (!e.target.checked) return;
         const brain = e.target.value;
-        if (brain === 'local' && !settings.localModel) {
+        if ((brain === 'local' || brain === 'auto') && !settings.localModel) {
           const models = await findModels(false);
           if (!models.length) { $('brain-claude').checked = true; return; }
         }
         await saveSettings({ brain });
+        $('auto-opts').hidden = brain !== 'auto';
         updateBadge();
-        toast(brain === 'local' ? `Violet now thinks with ${settings.localModel} on this PC.` : 'Violet now thinks with Claude.');
+        toast(brain === 'local' ? `Violet now thinks with ${settings.localModel} on this PC.` : brain === 'auto' ? `Auto: quick stuff on ${settings.localModel}, hard stuff on Claude.` : 'Violet now thinks with Claude.');
       });
     }
 
+    $('set-auto-lean').addEventListener('change', (e) => saveSettings({ autoLean: e.target.value }));
+    $('set-auto-bg').addEventListener('change', (e) => saveSettings({ autoBackground: e.target.value }));
+    $('set-custom-instr').addEventListener('change', (e) => { saveSettings({ customInstructions: e.target.value.slice(0, 4000) }); toast('Saved. Every brain follows these from your next message.'); });
+    // Mode pill under the chat box: Normal → Coding → Quick → Teach me
+    const MODES = [['normal', 'Normal'], ['coding', 'Coding'], ['quick', 'Quick'], ['teach', 'Teach me']];
+    const modeBtn = $('btn-mode');
+    const showMode = () => { const m = MODES.find(x => x[0] === (settings.chatMode || 'normal')) || MODES[0]; $('btn-mode-label').textContent = m[1]; modeBtn.classList.toggle('on', m[0] !== 'normal'); };
+    if (modeBtn) {
+      showMode();
+      modeBtn.addEventListener('click', async () => {
+        const i = MODES.findIndex(x => x[0] === (settings.chatMode || 'normal'));
+        const next = MODES[(i + 1) % MODES.length];
+        settings.chatMode = next[0]; showMode();   // update the label right away
+        await saveSettings({ chatMode: next[0] });
+        toast({ normal: 'Normal mode.', coding: 'Coding mode: complete code, files and run steps.', quick: 'Quick mode: short, direct answers.', teach: 'Teach me mode: explains the why while building.' }[next[0]]);
+      });
+    }
     $('set-local-preset').addEventListener('change', async (e) => {
       const v = e.target.value;
       $('local-url-row').hidden = v !== 'custom';

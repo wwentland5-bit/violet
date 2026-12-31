@@ -169,8 +169,47 @@
   });
   setInterval(() => { if (!document.hidden && !$('cc-panel').closest('[hidden]')) missions(); }, 20000);
 
+  // ---------- Answer style (mode) ----------
+  async function mode() { try { const r = await x('mode'); $('mmode').value = r.mode || 'normal'; } catch { } }
+  $('mmode').addEventListener('change', async () => { try { await x('mode', { mode: $('mmode').value }); app.native({ haptic: 'light' }); } catch (e) { alert(e.message); } });
+
+  // ---------- Enclosure sensors ----------
+  async function sensorsCard() {
+    try {
+      const v = await x('sensors');
+      $('msn-wrap').hidden = !v.sensors.length;
+      const box = $('msn-list'); box.textContent = '';
+      for (const s of v.sensors) {
+        const card = el('div', 'pp-card msn-card' + (s.problems.length || (s.error && !s.at) ? ' warn' : ''));
+        const top = el('div', 'msn-top'); top.append(el('b', 'msn-temp', s.temp != null ? `${s.temp}°${v.unit}` : '–'), el('span', 'msn-hum', s.hum != null ? `${s.hum}%` : ''), el('span', 'msn-name', s.name));
+        card.append(top);
+        card.append(el('div', 'x-sub', s.error ? `⚠️ ${s.error}` : s.problems.length ? '⚠️ ' + s.problems.join(', ') : `Updated ${ago(s.at)}`));
+        // 24 h temperature line
+        const pts = s.hist.filter(p => p.temp != null);
+        if (pts.length > 1) {
+          const c = el('canvas', 'msn-chart'); c.width = 600; c.height = 90; card.append(c);
+          const g = c.getContext('2d'); const mn = Math.min(...pts.map(p => p.temp)), mx = Math.max(...pts.map(p => p.temp)), t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+          g.strokeStyle = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#a78bfa'; g.lineWidth = 4; g.beginPath();
+          pts.forEach((p, i) => { const X = 6 + 588 * (p.t - t0) / Math.max(1, t1 - t0), Y = 84 - 78 * (p.temp - mn) / Math.max(0.5, mx - mn); i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.stroke();
+        }
+        box.append(card);
+      }
+    } catch { }
+  }
+  // Ask on PC with a photo from the library (screenshots too)
+  $('spc-file').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    const q = prompt('Question for Violet on your PC (or leave empty to just attach it there):', ''); if (q === null) return;
+    try {
+      const bmp = await createImageBitmap(f); const sc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      await x('pcchat', { text: q.trim(), image: c.toDataURL('image/jpeg', 0.85), send: !!q.trim() });
+      app.native({ haptic: 'success' }); alert(q.trim() ? 'Sent. The answer shows up on your PC.' : 'It\'s in the chat box on your PC.');
+    } catch (err) { alert('Couldn\'t send: ' + err.message); }
+  });
+
   // ---------- Refresh when the Control center opens ----------
-  function all() { missions(); sec(); home(); recap(false); queue(); games(); deals(); }
+  function all() { mode(); sensorsCard(); missions(); sec(); home(); recap(false); queue(); games(); deals(); }
   const open = $('btn-personalize');
   if (open) open.addEventListener('click', all);
   setTimeout(() => { home(); recap(false); }, 3500);

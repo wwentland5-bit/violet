@@ -28,6 +28,9 @@ const { Deals } = require('./deals');
 const { PhotoBackup } = require('./photos');
 const { buildRecap, RECAP_RE } = require('./recap');
 const { Missions } = require('./missions');
+const { FileBrain } = require('./rag');
+const { Sensors } = require('./sensors');
+const { Tidy } = require('./tidy');
 
 /** GET JSON from another of my computers (Tailscale identity proves it's mine) */
 function peerGet(host, p, timeout = 8000) {
@@ -91,6 +94,9 @@ class Labs {
       notify: (t, m, l) => notify('🎯 ' + t, m, l),
       onReport: (m, rep) => { notify(`📋 Report: ${m.title}`, rep.text.split('\n').find(l => l.trim()) || 'Your report is ready.', 'info'); ctx.postReport(m, rep); },
       onChange: (v) => { ctx.send('missions:changed', v); ctx.keepAwake(this.missions.active().length > 0); } });
+    this.files = new FileBrain({ dir: f('file-brain'), getSettings: ctx.getSettings, embed: ctx.embed });
+    this.sensors = new Sensors({ file: f('sensors.json'), getSettings: ctx.getSettings, notify, onChange: (v) => ctx.send('sensors:changed', v) });
+    this.tidy = new Tidy({ file: f('tidy.json'), dir: ctx.downloadsDir, getSettings: ctx.getSettings, notify, trash: ctx.trash });
     this.stateFile = f('labs-state.json');
     this.state = { storage: {}, lastRecap: '' };
     try { Object.assign(this.state, JSON.parse(fs.readFileSync(this.stateFile, 'utf8'))); } catch { }
@@ -98,13 +104,13 @@ class Labs {
   saveState() { try { fs.writeFileSync(this.stateFile, JSON.stringify(this.state)); } catch { } }
   start() {
     this.finder.start(); this.snake.start(); this.games.start(); this.net.start(); this.mesh.start(); this.clips.start();
-    this.security.start(); this.health.start(); this.gametime.start(); this.deals.start(); this.home.start(); this.missions.start();
+    this.security.start(); this.health.start(); this.gametime.start(); this.deals.start(); this.home.start(); this.missions.start(); this.files.start(); this.sensors.start(); this.tidy.start();
     this.ctx.keepAwake(this.missions.active().length > 0);
     this.briefTimer = setInterval(() => this.briefSchedule(), 60000);
     this.lineTimer = setInterval(() => this.refreshLine(), 10 * 60000);
     setTimeout(() => this.refreshLine(), 45000);
   }
-  stop() { this.finder.stop(); this.snake.stop(); this.games.stopAll(); this.net.stop(); this.mesh.stop(); this.clips.stop(); this.security.stop(); this.health.stop(); this.gametime.stop(); this.deals.stop(); this.home.stop(); this.missions.stop(); clearInterval(this.briefTimer); clearInterval(this.lineTimer); }
+  stop() { this.finder.stop(); this.snake.stop(); this.games.stopAll(); this.net.stop(); this.mesh.stop(); this.clips.stop(); this.security.stop(); this.health.stop(); this.gametime.stop(); this.deals.stop(); this.home.stop(); this.missions.stop(); this.files.stop(); this.sensors.stop(); this.tidy.stop(); clearInterval(this.briefTimer); clearInterval(this.lineTimer); }
 
   onPrinterTransition(from, to, st) { this.prints.onTransition(from, to, st); this.ctx.send('prints:changed', this.printsView()); }
   printsView() { return { stats: this.prints.stats(), recent: this.prints.recent(30), current: this.prints.current }; }
@@ -170,6 +176,7 @@ class Labs {
         const hl = this.health.view();
         if (hl.problems && hl.problems.length) out.push({ key: 'health', icon: '🩺', title: 'PC health', text: hl.problems.join('; '), level: 'alert' });
         const fz = this.gametime.view().frozen; if (fz.length) out.push({ key: 'frozen', icon: '🧊', title: 'Frozen game', text: fz.map(x => x.game).join(', ') + ' stopped responding.', level: 'alert' });
+        const sv = this.sensors.view(); if (sv.sensors.length) out.push({ key: 'sensors', icon: '🌡️', title: 'Enclosures', text: sv.sensors.map(x => x.error && !x.at ? `${x.name}: not answering` : `${x.name} ${x.temp != null ? x.temp + '°' + sv.unit : ''}${x.hum != null ? ' · ' + x.hum + '%' : ''}${x.problems.length ? ' ⚠️ ' + x.problems.join(', ') : ''}`).join(' · '), level: sv.sensors.some(x => x.problems.length || (x.error && !x.at)) ? 'alert' : 'info' });
         const ms = this.missions.active(); if (ms.length) out.push({ key: 'missions', icon: '🎯', title: 'Missions', text: ms.map(m => `${m.title}${m.notes.length ? ': ' + m.notes[m.notes.length - 1].text : ''}`).join(' · '), level: ms.some(m => m.lastStatus === 'bad') ? 'alert' : 'info' });
         const q = this.models.queue(); if (q.length) out.push({ key: 'queue', icon: '📐', title: 'Print next', text: q.slice(0, 3).map(i => i.name).join(', ') + (q.length > 3 ? ` (+${q.length - 3})` : '') });
         const deals = this.deals.view().watches.filter(w => w.found.some(f => f.seen > Date.now() - 86400000 && f.price + f.shipping <= w.target));
@@ -222,7 +229,7 @@ class Labs {
     const sn = this.snake.line(); if (sn) lines.push(`Snake (${this.snake.data.species}): ${sn}`);
     const g = this.games.line(); if (g) lines.push('Game servers: ' + g);
     const n = this.net.line(); if (n) lines.push('Home network: ' + n);
-    for (const l of [this.missions.line(), this.security.line(), this.health.line(), this.gametime.line(), this.deals.line(), this.models.line()]) if (l) lines.push(l);
+    for (const l of [this.sensors.line(), this.missions.line(), this.security.line(), this.health.line(), this.gametime.line(), this.deals.line(), this.models.line()]) if (l) lines.push(l);
     if (this.home.cfg().on) lines.push(`Home/away: Wyatt is ${this.home.data.state === 'home' ? 'home' : this.home.data.state === 'away' ? 'away from home' : 'unknown'} right now.`);
     const st = this.prints.stats(); if (st.total) lines.push(`Print log: ${st.total} prints, ${st.successRate}% succeed, ${st.hoursThisMonth} h printed this month.`);
     if (this.mesh.cfg().on) lines.push(`Meshtastic: ${this.mesh.connected ? 'connected' : 'not connected'}; nodes: ${this.mesh.view().nodes.slice(0, 12).map(x => x.longName || x.shortName).join(', ')}.`);
@@ -348,6 +355,18 @@ class Labs {
         return await this.brief();
       case 'recap':
         return this.recap();
+      case 'sensors':
+        if (method === 'POST') { if (b.remove) this.sensors.remove(b.remove); else if (b.test) return await this.sensors.test(b.test); else this.sensors.upsert(b); await new Promise(r => setTimeout(r, 300)); }
+        return this.sensors.view();
+      case 'askfiles':
+        return { results: await this.files.search(q.get('q') || (b.q || ''), 6), status: this.files.status() };
+      case 'mode':
+        if (method === 'POST' && ['normal', 'coding', 'quick', 'teach'].includes(b.mode)) { const s = this.ctx.getSettings(); s.chatMode = b.mode; this.ctx.saveSettings(); this.ctx.send('settings:changed', s); }
+        return { mode: this.ctx.getSettings().chatMode || 'normal' };
+      case 'pcchat':
+        if (method !== 'POST') return { ok: false };
+        await this.ctx.toDesktopChat(String(b.text || '').slice(0, 4000), String(b.image || ''), !!b.send);
+        return { ok: true };
       case 'missions':
         if (method === 'POST') {
           if (b.create) this.missions.create(b.create);
@@ -430,6 +449,23 @@ class Labs {
       case 'brief:get': return await this.brief();
       case 'recap:get': return this.recap();
       case 'brain:brave-key': c.setSecret('brave', String(b.key || '')); { const s = c.getSettings(); s.hasBraveKey = !!String(b.key || '').trim(); c.saveSettings(); } return {};
+      case 'files:status': return this.files.status();
+      case 'files:build': this.files.build().catch(() => { }); await new Promise(r => setTimeout(r, 300)); return this.files.status();
+      case 'files:search': return { results: await this.files.search(b.q || '', 8), status: this.files.status() };
+      case 'files:add-folder': { const d = await c.pickFolder(); if (d) { const s = c.getSettings(); s.ragFolders = [...new Set([...(s.ragFolders || []), d])]; c.saveSettings(); this.files.build().catch(() => { }); } return this.files.status(); }
+      case 'files:remove-folder': { const s = c.getSettings(); s.ragFolders = (s.ragFolders || []).filter(x => x !== b.folder); c.saveSettings(); this.files.build().catch(() => { }); return this.files.status(); }
+      case 'files:open': c.reveal(b.file); return {};
+      case 'sensors:list': return this.sensors.view();
+      case 'sensors:save': this.sensors.upsert(b); return this.sensors.view();
+      case 'sensors:remove': this.sensors.remove(b.id); return this.sensors.view();
+      case 'sensors:test': return await this.sensors.test(b.url);
+      case 'sensors:firmware': c.reveal(c.firmwarePath()); return { path: c.firmwarePath() };
+      case 'tidy:view': return this.tidy.view();
+      case 'tidy:plan': await this.tidy.plan(); return this.tidy.view();
+      case 'tidy:apply': { const r = await this.tidy.apply(); return { ...this.tidy.view(), result: r }; }
+      case 'tidy:undo': { const r = this.tidy.undo(); return { ...this.tidy.view(), undone: r.back }; }
+      case 'tidy:trash': await this.tidy.trashFile(b.path); return this.tidy.view();
+      case 'tidy:open': c.openFile(this.tidy.dir); return {};
       case 'missions:list': return this.missions.view();
       case 'missions:create': this.missions.create(b); return this.missions.view();
       case 'missions:stop': this.missions.stopMission(b.id); return this.missions.view();
@@ -493,6 +529,9 @@ class Labs {
     if (m.on) rows.push(['Meshtastic', m.connected ? 'ok' : 'fail', m.connected ? `Connected to ${m.host}${m.myNode ? ' (' + m.myNode + ')' : ''}, ${m.nodes.length} nodes heard.` : `Not connected: ${m.error || 'trying…'}`]);
     for (const g of this.games.view()) rows.push([`Game server: ${g.name}`, g.up ? 'ok' : g.running ? 'warn' : 'warn', g.up ? `Up, ${g.online}/${g.max} online.` : g.running ? 'Starting…' : 'Not running.']);
     const f = this.finder.status();
+    const fs2 = this.files.status();
+    if (fs2.folders.length) rows.push(['Ask my files', fs2.error ? 'warn' : 'ok', fs2.error || `${fs2.files} files, ${fs2.chunks} passages${fs2.meaning ? `, meaning search on (${fs2.model})` : ', keyword search'}.`]);
+    for (const x of this.sensors.view().sensors) rows.push([`Sensor: ${x.name}`, x.error ? 'fail' : x.problems.length ? 'warn' : 'ok', x.error ? `Not answering (${x.error}).` : `${x.temp != null ? x.temp + '°' : ''}${x.hum != null ? ' ' + x.hum + '%' : ''}${x.problems.length ? ': ' + x.problems.join(', ') : ''}`]);
     const sc = this.security.score(), sst = this.security.data.lastStatus;
     if (sst) rows.push(['Security', sc.level === 'good' ? 'ok' : sc.level === 'bad' ? 'fail' : 'warn', sc.level === 'good' ? `${this.security.engineName()} is on and up to date.` : sc.issues.join(' ')]);
     const hl = this.health.view();

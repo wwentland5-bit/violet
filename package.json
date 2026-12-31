@@ -23,6 +23,7 @@
       "mobile/**/*",
       "themes/**/*",
       "assets/**/*",
+      "firmware/**/*",
       "package.json",
       "update-source.json"
     ],

@@ -24,6 +24,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { LocalTools, toolSpecs, promptToolsText, parseTextToolCalls, SUPPORTED } = require('./local-tools');
 const { protectedPlaces } = require('./protect');
+const { route, userTextOf } = require('./route');
 
 const CLAUDE_ALIASES = /^(|default|opus|sonnet|haiku|claude[\w.\-[\]]*)$/i;
 const MAX_HISTORY_CHARS = 24000;     // older turns are dropped past this
@@ -161,6 +162,8 @@ class LocalBridge {
 
     // Same tools Claude gets for this request (read-only; Violet runs them itself)
     const toolNames = s.localTools === false ? [] : [...new Set((allowedTools || []).filter(n => SUPPORTED.includes(n)))];
+    // His own indexed files are always searchable (Ask my files), even in plain chat
+    if (s.localTools !== false && LocalTools.fileBrain && LocalTools.fileBrain.chunks.length && !toolNames.includes('SearchMyFiles')) toolNames.push('SearchMyFiles');
     const tools = toolNames.length ? new LocalTools({ roots: [...(addDirs || []), this.cwd], places: this.places(), getSettings: this.getSettings, workspace: this.cwd }) : null;
     const toolLine = toolNames.length
       ? `\n\nYou are running as a LOCAL model on the user's PC, with these tools: ${toolNames.join(', ')}. Use them whenever the answer depends on files, the web or anything current: don't guess. ` +
@@ -389,40 +392,76 @@ async function modelCapabilities(settings, name) {
  * depending on settings.brain ('claude' | 'local').
  */
 class EngineBridge {
-  constructor({ cwd, getSettings, ClaudeBridge, historyFile }) {
+  constructor({ cwd, getSettings, ClaudeBridge, historyFile, role, onRoute }) {
     this.getSettings = getSettings;
     this.claude = new ClaudeBridge({ cwd, getSettings });
     this.local = new LocalBridge({ cwd, getSettings, historyFile });
     this.last = this.claude;
+    this.role = role || 'chat';            // 'background' = missions, routines, deal searches
+    this.onRoute = onRoute || null;        // (brain, why) → stats
+    this.turns = [];                       // recent turns {brain, user, reply} for Auto hand-offs
+    this.lastBrain = null;
   }
-  get useLocal() { return this.getSettings().brain === 'local'; }
+  get mode() { const b = this.getSettings().brain; return b === 'local' || b === 'auto' ? b : 'claude'; }
+  get useLocal() { return this.mode === 'local' || (this.mode === 'auto' && this.lastBrain === 'local'); }
   get busy() { return this.claude.busy || this.local.busy; }
   get guardFile() { return this.claude.guardFile; }
   set guardFile(v) { this.claude.guardFile = v; }
   get sessionId() { return (this.useLocal ? this.local : this.claude).sessionId; }
   // One chat keeps one id; each engine uses it its own way (a Claude id that
   // the local engine hasn't seen just starts a fresh local history, and back).
-  set sessionId(v) { this.claude.sessionId = v; this.local.sessionId = v; }
+  set sessionId(v) { if (v !== this.claude.sessionId && v !== this.local.sessionId) { this.turns = []; this.lastBrain = null; } this.claude.sessionId = v; this.local.sessionId = v; }
   stop() { this.claude.stop(); this.local.stop(); }
-  reset() { this.claude.reset(); this.local.reset(); }
+  reset() { this.claude.reset(); this.local.reset(); this.turns = []; this.lastBrain = null; }
+
+  /** In Auto, the other brain hasn't seen the turns it missed: hand them over */
+  withHandoff(opts, brain) {
+    const missed = [];
+    for (let i = this.turns.length - 1; i >= 0 && this.turns[i].brain !== brain; i--) missed.unshift(this.turns[i]);
+    if (!missed.length) return opts;
+    let block = missed.slice(-6).map(x => `Wyatt: ${x.user}\nViolet: ${x.reply}`).join('\n\n');
+    if (block.length > 6000) block = '…' + block.slice(-6000);
+    const note = `<recent_conversation>\n(Earlier in this chat, answered by the other brain. Use it as context.)\n${block}\n</recent_conversation>\n\n`;
+    const input = String(opts.input);
+    const m = /<\/violet_instructions>\s*/.exec(input);
+    return { ...opts, input: m ? input.slice(0, m.index + m[0].length) + note + input.slice(m.index + m[0].length) : note + input };
+  }
 
   async run(opts) {
-    if (!this.useLocal) { this.last = this.claude; return this.claude.run(opts); }
+    const s = this.getSettings();
+    let brain = this.mode === 'local' ? 'local' : 'claude', why = '';
+    if (this.mode === 'auto') {
+      const text = userTextOf(opts.input);
+      const r = route({ text, deep: !!(opts.deep || (s.deepModel && opts.model === s.deepModel)), images: /\b(photos|screens)[\\/][\w.-]+\.(png|jpe?g|webp)/i.test(String(opts.input)), background: this.role === 'background', settings: s });
+      brain = r.brain; why = r.why;
+      if (opts.forceBrain === 'claude' || opts.forceBrain === 'local') { brain = opts.forceBrain; why = 'asked for'; }
+      (opts.onStatus || (() => {}))(brain === 'local' ? `Local model (${why})…` : `Claude (${why})…`);
+      opts = this.withHandoff(opts, brain);
+    }
+    const userText = userTextOf(opts.input).slice(0, 1500);
+    const record = (b, res) => {
+      if (this.mode === 'auto' && res && res.text) { this.turns.push({ brain: b, user: userText, reply: String(res.text).slice(0, 1500) }); this.turns = this.turns.slice(-12); }
+      this.lastBrain = b;
+      if (this.onRoute && res && res.text) this.onRoute(b, why || this.mode);
+      return res;
+    };
+    if (brain === 'claude') {
+      this.last = this.claude;
+      if (this.claude.sessionId && /^local-/.test(this.claude.sessionId)) this.claude.sessionId = null;
+      return record('claude', await this.claude.run(opts));
+    }
     this.last = this.local;
     // Local session ids look like "local-…"; don't hand those to Claude later
     if (this.claude.sessionId && /^local-/.test(this.claude.sessionId)) this.claude.sessionId = null;
     const res = await this.local.run(opts);
-    const s = this.getSettings();
-    if (res.error && !res.text && !res.stopped && s.localFallback && /Couldn't reach the local model/.test(res.error)) {
+    if (res.error && !res.text && !res.stopped && (s.localFallback || this.mode === 'auto') && /Couldn't reach the local model|Pick a local model/.test(res.error)) {
       (opts.onStatus || (() => {}))('Local model is off: asking Claude instead…');
       this.last = this.claude;
       const sid = this.claude.sessionId;
       if (sid && /^local-/.test(sid)) this.claude.sessionId = null;
-      const r = await this.claude.run(opts);
-      // keep the local session id so the chat continues locally next time
-      return r;
+      return record('claude', await this.claude.run(this.mode === 'auto' ? this.withHandoff(opts, 'claude') : opts));
     }
-    return res;
+    return record('local', res);
   }
 }
 

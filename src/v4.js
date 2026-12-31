@@ -280,6 +280,14 @@ function setupPalette() {
 // ============================================================
 const SLASH = [
   { cmd: '/new', desc: 'Start a new chat', run: () => newChat() },
+  { cmd: '/claude', arg: 'message', desc: 'Send this one message to Claude (Auto brain)', run: (a) => { if (a) sendFromSlash('/claude ' + a); else toast('Type your message after /claude'); } },
+  { cmd: '/local', arg: 'message', desc: 'Send this one message to the local model (Auto brain)', run: (a) => { if (a) sendFromSlash('/local ' + a); else toast('Type your message after /local'); } },
+  { cmd: '/mode', arg: 'normal · coding · quick · teach', desc: 'How Violet answers', run: async (a) => {
+    const m = { normal: 'normal', coding: 'coding', code: 'coding', quick: 'quick', short: 'quick', teach: 'teach', 'teach me': 'teach' }[String(a).toLowerCase().trim()];
+    if (!m) { toast('Try: /mode coding  ·  /mode quick  ·  /mode teach  ·  /mode normal', 4000); return; }
+    await window.violet.settings.set({ chatMode: m }); const l = document.getElementById('btn-mode-label'); if (l) l.textContent = { normal: 'Normal', coding: 'Coding', quick: 'Quick', teach: 'Teach me' }[m];
+    toast(`${{ normal: 'Normal', coding: 'Coding', quick: 'Quick', teach: 'Teach me' }[m]} mode.`);
+  } },
   { cmd: '/theme', arg: 'name', desc: 'Switch theme (e.g. /theme nebula)', run: async (a) => {
     const q = a.toLowerCase();
     const t = themes.find(x => x.name.toLowerCase() === q || x.id === q) || themes.find(x => x.name.toLowerCase().includes(q));
