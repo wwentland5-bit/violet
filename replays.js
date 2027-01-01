@@ -43,7 +43,7 @@ class Replays {
 
   /** Short view for the Settings list (no fingerprints). */
   list() {
-    return this.items.map(r => ({ id: r.id, name: r.name, task: r.task, steps: r.steps.length, created: r.created, runs: r.runs || 0, lastRun: r.lastRun || 0, lastResult: r.lastResult || '' }))
+    return this.items.map(r => ({ id: r.id, name: r.name, task: r.task, steps: r.steps.length, created: r.created, runs: r.runs || 0, lastRun: r.lastRun || 0, lastResult: r.lastResult || '', schedule: r.schedule && r.schedule.on ? { on: true, days: r.schedule.days, time: r.schedule.time, handover: !!r.schedule.handover } : null }))
       .sort((a, b) => (b.lastRun || b.created) - (a.lastRun || a.created));
   }
   get(id) { return this.items.find(r => r.id === id) || null; }
@@ -81,6 +81,37 @@ class Replays {
     r.name = n; this.save(); return true;
   }
   remove(id) { this.items = this.items.filter(r => r.id !== id); this.save(); }
+  /**
+   * Schedule: { on, days: [0-6] (Sun=0), time: "HH:MM", handover: false }
+   * handover false = if the screen looks different, stop and tell you (no AI, no plan use).
+   */
+  setSchedule(id, sch) {
+    const r = this.get(id);
+    if (!r) return false;
+    if (!sch || !sch.on) { r.schedule = { ...(r.schedule || {}), on: false }; this.save(); return true; }
+    const days = [...new Set((sch.days || []).map(Number).filter(d => d >= 0 && d <= 6))].sort();
+    if (!days.length) throw new Error('Pick at least one day.');
+    if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(sch.time || ''))) throw new Error('Pick a time, like 08:00.');
+    r.schedule = { on: true, days, time: sch.time, handover: !!sch.handover, lastSlot: (r.schedule && r.schedule.lastSlot) || '' };
+    this.save();
+    return true;
+  }
+  /** Replays whose time has come (within the last `windowMin` minutes) and haven't run for this slot yet. */
+  due(now = new Date(), windowMin = 15) {
+    const out = [];
+    for (const r of this.items) {
+      const s = r.schedule;
+      if (!s || !s.on) continue;
+      const [h, m] = s.time.split(':').map(Number);
+      const at = new Date(now); at.setHours(h, m, 0, 0);
+      if (!s.days.includes(at.getDay())) continue;
+      const diff = (now - at) / 60000;
+      const slot = `${at.getFullYear()}-${at.getMonth() + 1}-${at.getDate()} ${s.time}`;
+      if (diff >= 0 && diff < windowMin && s.lastSlot !== slot) out.push({ replay: r, slot });
+    }
+    return out;
+  }
+  markSlot(id, slot) { const r = this.get(id); if (r && r.schedule) { r.schedule.lastSlot = slot; this.save(); } }
   noteRun(id, result) { const r = this.get(id); if (!r) return; r.runs = (r.runs || 0) + 1; r.lastRun = Date.now(); r.lastResult = result; this.save(); }
 }
 

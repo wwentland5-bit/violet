@@ -1,0 +1,20 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; overflow: hidden; font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: #f3eefe; }
+.card { margin: 6px; padding: 12px 14px 12px; border-radius: 16px; background: rgba(21, 15, 36, 0.97); border: 1px solid rgba(167, 139, 250, 0.4); box-shadow: 0 12px 34px rgba(0, 0, 0, 0.5); }
+header { display: flex; align-items: flex-start; gap: 8px; }
+header > div { flex: 1; }
+h1 { margin: 0; font-size: 15px; font-weight: 600; }
+#m-away { margin: 1px 0 0; font-size: 12px; color: #a99cc4; }
+.x { width: 26px; height: 26px; border: 0; border-radius: 8px; background: none; color: #a99cc4; cursor: pointer; display: grid; place-items: center; }
+.x:hover, .x:focus-visible { background: rgba(255, 255, 255, 0.08); color: #f3eefe; }
+ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+li { display: flex; gap: 9px; align-items: flex-start; padding: 6px 8px; border-radius: 9px; background: rgba(255, 255, 255, 0.04); }
+li.alert { background: rgba(251, 146, 60, 0.12); }
+li .ic { flex: none; width: 18px; text-align: center; }
+li .tx { flex: 1; min-width: 0; }
+li .n { flex: none; font-size: 11px; color: #a99cc4; padding-top: 1px; }
+footer { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.open { border: 0; border-radius: 9px; padding: 6px 12px; font: inherit; font-weight: 600; color: #1b1430; background: #c4b5fd; cursor: pointer; }
+.open:hover, .open:focus-visible { background: #ddd6fe; }
+#m-timer { font-size: 11px; color: #8d80aa; }
+button:focus-visible { outline: 2px solid #f0abfc; outline-offset: 2px; }

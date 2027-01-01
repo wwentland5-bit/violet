@@ -138,6 +138,13 @@ class BambuPrinter extends EventEmitter {
       }
     }
   }
+  /** pause | resume | stop. Only the print watchdog and your own buttons use this. */
+  command(cmd) {
+    if (!['pause', 'resume', 'stop'].includes(cmd)) throw new Error('Unknown printer command.');
+    if (!this.connected) throw new Error('The printer isn\'t connected.');
+    this.sock.write(publishPacket(`device/${this.serial}/request`, JSON.stringify({ print: { sequence_id: String(Date.now() % 100000), command: cmd, param: '' } })));
+    return true;
+  }
   pushall() {
     if (!this.connected) return;
     this.sock.write(publishPacket(`device/${this.serial}/request`, JSON.stringify({ pushing: { sequence_id: String(Date.now() % 100000), command: 'pushall' } })));

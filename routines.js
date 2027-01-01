@@ -97,6 +97,24 @@ function ntfyPush(server, topic, title, message, { priority = 3, tags = [], clic
   });
 }
 
+/**
+ * ntfy notification with a photo attached (PUT the JPEG, details in headers).
+ * Headers must be plain ASCII, so fancy characters are simplified.
+ */
+function ntfyPhoto(server, topic, title, message, jpeg, { priority = 3, tags = [] } = {}) {
+  return new Promise((resolve, reject) => {
+    if (!topic || !jpeg) return resolve(false);
+    const ascii = (t, n) => String(t || '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').replace(/[^\x20-\x7e]/g, '').slice(0, n);
+    const u = new URL(server || 'https://ntfy.sh');
+    const req = (u.protocol === 'http:' ? http : https).request({ hostname: u.hostname, port: u.port || undefined, path: `${u.pathname.replace(/\/$/, '')}/${encodeURIComponent(topic)}`, method: 'PUT', timeout: 20000,
+      headers: { 'Content-Type': 'image/jpeg', 'Content-Length': jpeg.length, 'X-Title': ascii(title, 120), 'X-Message': ascii(message, 1000), 'X-Filename': 'printer.jpg', 'X-Priority': String(priority), 'X-Tags': tags.join(',') } },
+    (res) => { res.resume(); res.statusCode < 300 ? resolve(true) : reject(new Error(`ntfy said ${res.statusCode}`)); });
+    req.on('timeout', () => req.destroy(new Error('ntfy didn\'t answer')));
+    req.on('error', reject);
+    req.end(jpeg);
+  });
+}
+
 class Routines {
   /**
    * opts.file, opts.runAI(routine) → {text, error}, opts.notify(routine, title, message, level),
@@ -213,4 +231,4 @@ function routinePrompt(r) {
     '\n\nThe routine:\n' + r.prompt;
 }
 
-module.exports = { Routines, parseSchedule, describeSchedule, nextRun, lastSlot, checkSite, ntfyPush, routinePrompt };
+module.exports = { ntfyPhoto, Routines, parseSchedule, describeSchedule, nextRun, lastSlot, checkSite, ntfyPush, routinePrompt };

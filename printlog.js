@@ -38,12 +38,15 @@ class PrintLog {
       const done = { ...c, end: Date.now(), minutes: Math.round((Date.now() - c.start) / 60000), result: to === 'FINISH' ? 'done' : to === 'FAILED' ? 'failed' : 'stopped',
         percent: to === 'FINISH' ? 100 : st.percent, layer: st.layer, errorCode: st.errorCode || 0 };
       if (c.spool && active && active.slot === c.spool.slot && active.remain != null && c.spool.remainStart != null) done.spool = { ...c.spool, remainEnd: active.remain };
+      if (this.causeOf) { const cause = this.causeOf(); if (cause && done.result !== 'done') done.cause = cause; } // what the print watchdog saw
       this.items.push(done);
       this.current = null;
       this.save();
     }
   }
-  remove(id) { this.items = this.items.filter(i => i.id !== id); this.save(); }
+  /** Attach the finish photo to the print that just ended. */
+  setPhoto(file) { const last = this.items[this.items.length - 1]; if (last && Date.now() - last.end < 10 * 60000) { last.photo = file; this.save(); } }
+    remove(id) { this.items = this.items.filter(i => i.id !== id); this.save(); }
 
   /** Totals for the screens */
   stats() {

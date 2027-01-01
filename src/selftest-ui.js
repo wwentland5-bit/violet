@@ -76,5 +76,13 @@
   $('st-run').addEventListener('click', run);
   $('st-copy').addEventListener('click', async () => { await V.selftest.copy(report); $('st-copy').textContent = 'Copied'; setTimeout(() => { $('st-copy').textContent = 'Copy report'; }, 2000); });
   $('st-undo').addEventListener('click', async () => { await V.selftest.undoCal(); $('st-undo').hidden = true; $('st-summary').textContent = 'Click fix removed.'; });
+  // "What did I miss?" settings live next door
+  if ($('missed-on')) {
+    V.settings.get().then((st) => { $('missed-on').checked = st.missedOn !== false; $('missed-min').value = String([5, 10, 30, 60].includes(st.missedMin) ? st.missedMin : 10); });
+    const saveM = (p) => (typeof saveSettings === 'function' ? saveSettings(p) : V.settings.set(p));
+    $('missed-on').addEventListener('change', (e) => saveM({ missedOn: e.target.checked }));
+    $('missed-min').addEventListener('change', (e) => saveM({ missedMin: Number(e.target.value) }));
+    $('missed-now').addEventListener('click', async () => { const r = await V.missed.show(); if (!r.ok && typeof toast === 'function') toast('Nothing new since you came back.'); });
+  }
   window.VioletSelfTest = { row, run, micCheck };
 })();

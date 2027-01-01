@@ -126,6 +126,7 @@
       const meta = document.createElement('span'); meta.className = 'hint';
       meta.textContent = `${r.steps} step${r.steps === 1 ? '' : 's'} · ran ${r.runs}× · last ${ago(r.lastRun)}${r.lastResult && r.lastResult !== 'ok' ? ` (${r.lastResult})` : ''}`;
       info.append(name, meta);
+      if (r.schedule) { const sc = document.createElement('span'); sc.className = 'rp-sched'; sc.textContent = `⏰ ${schedText(r.schedule)}`; info.append(sc); }
       const mk = (label, cls, fn) => { const b = document.createElement('button'); b.className = `btn small ${cls}`; b.textContent = label; b.addEventListener('click', fn); return b; };
       row.append(info,
         mk('Run', '', async () => { const res = await V.replays.run(r.id); if (!res.ok) say(res.error || 'Could not run it.'); }),
@@ -136,9 +137,42 @@
           input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
           input.addEventListener('blur', () => done(true));
         }),
+        mk('Schedule', 'ghost', () => openSchedule(r, row)),
         mk('Delete', 'ghost', async () => { const res = await V.replays.remove(r.id); paintReplays(res.items || []); }));
       box.append(row);
     }
+  }
+  const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function schedText(sc) {
+    const d = sc.days.length === 7 ? 'Every day' : JSON.stringify(sc.days) === '[1,2,3,4,5]' ? 'Weekdays' : JSON.stringify(sc.days) === '[0,6]' ? 'Weekends' : sc.days.map(i => DAY[i]).join(', ');
+    const [h, m] = sc.time.split(':').map(Number);
+    return `${d} at ${new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${sc.handover ? ' · Live control finishes if needed' : ''}`;
+  }
+  // Inline editor under a replay row
+  function openSchedule(r, row) {
+    const old = document.querySelector('.rp-edit'); if (old) old.remove();
+    const sc = r.schedule || { days: [1, 2, 3, 4, 5], time: '08:00', handover: false };
+    const ed = document.createElement('div'); ed.className = 'rp-edit';
+    const days = document.createElement('div'); days.className = 'rp-days'; days.setAttribute('role', 'group'); days.setAttribute('aria-label', 'Days');
+    DAY.forEach((d, i) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'rp-day' + (sc.days.includes(i) ? ' on' : ''); b.textContent = d; b.setAttribute('aria-pressed', sc.days.includes(i) ? 'true' : 'false'); b.dataset.day = String(i);
+      b.addEventListener('click', () => { b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on') ? 'true' : 'false'); }); days.append(b); });
+    const time = document.createElement('input'); time.type = 'time'; time.value = sc.time; time.className = 'rp-time'; time.setAttribute('aria-label', 'Time');
+    const hand = document.createElement('select'); hand.className = 'rp-hand';
+    hand.append(new Option('If the screen looks different: stop and tell me', 'stop'), new Option('If the screen looks different: let Live control finish (uses your plan)', 'ai'));
+    hand.value = sc.handover ? 'ai' : 'stop';
+    const msg = document.createElement('span'); msg.className = 'hint';
+    const save = document.createElement('button'); save.className = 'btn small'; save.textContent = r.schedule ? 'Save schedule' : 'Turn on schedule';
+    save.addEventListener('click', async () => {
+      const res = await V.replays.schedule(r.id, { on: true, days: [...days.querySelectorAll('.rp-day.on')].map(b => Number(b.dataset.day)), time: time.value, handover: hand.value === 'ai' });
+      if (!res.ok) { msg.textContent = res.error; return; }
+      paintReplays(res.items); say(`"${r.name}" is scheduled. Violet skips it if the computer is locked or busy, and tells your phone how it went.`, 5000);
+    });
+    const off = document.createElement('button'); off.className = 'btn small ghost'; off.textContent = r.schedule ? 'Turn off' : 'Cancel';
+    off.addEventListener('click', async () => { if (r.schedule) { const res = await V.replays.schedule(r.id, { on: false }); paintReplays(res.items || []); } else ed.remove(); });
+    const line = document.createElement('div'); line.className = 'rp-line'; line.append(time, hand);
+    const btns = document.createElement('div'); btns.className = 'rp-line'; btns.append(save, off, msg);
+    ed.append(days, line, btns);
+    row.after(ed);
   }
   async function loadReplays() { if (!V.replays || !$('rp-list')) return; const res = await V.replays.list(); if (res && res.ok) paintReplays(res.items); }
 

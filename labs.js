@@ -32,6 +32,8 @@ const { FileBrain } = require('./rag');
 const { Sensors } = require('./sensors');
 const { Tidy } = require('./tidy');
 const { yearReview, storyPrompt } = require('./yearreview');
+const { TankAutopilot } = require('./tanks');
+const { setPlug } = require('./plugs');
 
 /** GET JSON from another of my computers (Tailscale identity proves it's mine) */
 function peerGet(host, p, timeout = 8000) {
@@ -97,6 +99,9 @@ class Labs {
       onChange: (v) => { ctx.send('missions:changed', v); ctx.keepAwake(this.missions.active().length > 0); } });
     this.files = new FileBrain({ dir: f('file-brain'), getSettings: ctx.getSettings, embed: ctx.embed });
     this.sensors = new Sensors({ file: f('sensors.json'), getSettings: ctx.getSettings, notify, onChange: (v) => ctx.send('sensors:changed', v) });
+    // Tank autopilot: heat + light plugs driven by the sensors above (safety rules in tanks.js)
+    this.tanks = new TankAutopilot({ file: f('tanks.json'), reading: (id) => this.sensors.live[id] || null, unit: () => this.sensors.unit(),
+      setPlug: (plug, on) => setPlug(plug, on), notify: (t, m, l) => notify(t, m, l), onChange: (v) => ctx.send('tanks:changed', v) });
     this.tidy = new Tidy({ file: f('tidy.json'), dir: ctx.downloadsDir, getSettings: ctx.getSettings, notify, trash: ctx.trash });
     this.stateFile = f('labs-state.json');
     this.state = { storage: {}, lastRecap: '' };
@@ -105,7 +110,7 @@ class Labs {
   saveState() { try { fs.writeFileSync(this.stateFile, JSON.stringify(this.state)); } catch { } }
   start() {
     this.finder.start(); this.snake.start(); this.games.start(); this.net.start(); this.mesh.start(); this.clips.start();
-    this.security.start(); this.health.start(); this.gametime.start(); this.deals.start(); this.home.start(); this.missions.start(); this.files.start(); this.sensors.start(); this.tidy.start();
+    this.security.start(); this.health.start(); this.gametime.start(); this.deals.start(); this.home.start(); this.missions.start(); this.files.start(); this.sensors.start(); this.tanks.start(); this.tidy.start();
     this.ctx.keepAwake(this.missions.active().length > 0);
     this.briefTimer = setInterval(() => this.briefSchedule(), 60000);
     this.lineTimer = setInterval(() => this.refreshLine(), 10 * 60000);
@@ -230,7 +235,7 @@ class Labs {
     const sn = this.snake.line(); if (sn) lines.push(`Snake (${this.snake.data.species}): ${sn}`);
     const g = this.games.line(); if (g) lines.push('Game servers: ' + g);
     const n = this.net.line(); if (n) lines.push('Home network: ' + n);
-    for (const l of [this.sensors.line(), this.missions.line(), this.security.line(), this.health.line(), this.gametime.line(), this.deals.line(), this.models.line()]) if (l) lines.push(l);
+    for (const l of [this.sensors.line(), this.tanks.line(), this.missions.line(), this.security.line(), this.health.line(), this.gametime.line(), this.deals.line(), this.models.line()]) if (l) lines.push(l);
     if (this.home.cfg().on) lines.push(`Home/away: Wyatt is ${this.home.data.state === 'home' ? 'home' : this.home.data.state === 'away' ? 'away from home' : 'unknown'} right now.`);
     const st = this.prints.stats(); if (st.total) lines.push(`Print log: ${st.total} prints, ${st.successRate}% succeed, ${st.hoursThisMonth} h printed this month.`);
     if (this.mesh.cfg().on) lines.push(`Meshtastic: ${this.mesh.connected ? 'connected' : 'not connected'}; nodes: ${this.mesh.view().nodes.slice(0, 12).map(x => x.longName || x.shortName).join(', ')}.`);
@@ -329,6 +334,15 @@ class Labs {
         if (b.remove) { this.clips.remove(b.remove); return { ok: true }; }
         if (b.copyToComputer) { this.clips.use(b.copyToComputer); return { ok: true }; }
         return { ok: true };
+      case 'watch': {
+        // Print watchdog from the phone: last photo, and Resume / Pause / Cancel / Check now
+        const w = this.ctx.watch;
+        if (!w) throw new Error('The printer isn\'t set up on this computer.');
+        if (method === 'GET') return w.view();
+        if (b.check) { await w.check(); return w.view(); }
+        if (['pause', 'resume', 'stop'].includes(b.command)) { w.command(b.command); return { ok: true }; }
+        throw new Error('Unknown printer action.');
+      }
       case 'snake':
         if (method === 'GET') return this.snake.summary();
         if (b.remove) this.snake.remove(b.remove); else if (b.settings) this.snake.settings(b.settings); else this.snake.add(b);
@@ -476,6 +490,10 @@ class Labs {
       case 'sensors:remove': this.sensors.remove(b.id); return this.sensors.view();
       case 'sensors:test': return await this.sensors.test(b.url);
       case 'sensors:firmware': c.reveal(c.firmwarePath()); return { path: c.firmwarePath() };
+      case 'tanks:view': return { ...this.tanks.view(), sensors: this.sensors.view().sensors.map(x => ({ id: x.id, name: x.name, temp: x.temp })) };
+      case 'tanks:save': this.tanks.upsert(b); return this.tanks.view();
+      case 'tanks:remove': this.tanks.remove(String(b.id)); return this.tanks.view();
+      case 'tanks:test': await setPlug(b.plug || {}, !!b.on); return { ok: true };
       case 'year:view': return this.yearView(b.year);
       case 'year:story': {
         const r = this.yearView(b.year);

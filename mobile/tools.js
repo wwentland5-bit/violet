@@ -50,6 +50,29 @@
     } catch { }
   }
 
+  // ---------- Print watchdog: last photo + Resume / Pause / Cancel ----------
+  async function watch() {
+    try {
+      const v = await x('watch');
+      const box = $('pp-watch');
+      box.hidden = !v.photo && !['RUNNING', 'PAUSE', 'PREPARE'].includes(v.state);
+      if (box.hidden) return;
+      $('pp-photo').hidden = !v.photo;
+      if (v.photo) $('pp-photo').src = v.photo;
+      const last = v.pausedBy ? { verdict: 'problem', reason: `Violet paused it: ${v.pausedBy.reason || v.pausedBy.issue}`, at: v.pausedBy.at } : v.last;
+      const words = { ok: '👁 Looks fine', problem: '⚠️ Looks like a problem', unsure: '🤔 Not sure', error: 'Couldn\'t check' };
+      $('pp-verdict').textContent = last ? `${words[last.verdict] || last.verdict}${last.reason ? ': ' + last.reason : ''}${last.at ? ` (${ago(last.at)})` : ''}` : (v.on ? 'Watchdog is on. First photo after layer 2.' : '');
+      const btns = $('pp-btns'); btns.textContent = '';
+      if (v.state === 'PAUSE') btns.append(soft('Resume', async () => { await x('watch', { command: 'resume' }); setTimeout(watch, 2500); }));
+      if (v.state === 'RUNNING') btns.append(soft('Pause', async () => { await x('watch', { command: 'pause' }); setTimeout(watch, 2500); }));
+      if (['RUNNING', 'PAUSE', 'PREPARE'].includes(v.state)) btns.append(soft('Cancel print', async (b) => {
+        if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to cancel'; setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Cancel print'; }, 4000); return; }
+        await x('watch', { command: 'stop' }); setTimeout(watch, 2500);
+      }));
+      btns.append(soft('Check now', async () => { await x('watch', { check: true }); watch(); }));
+    } catch { /* computer not reachable */ }
+  }
+
   // ---------- Find anything ----------
   $('mf-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -171,9 +194,9 @@
   });
 
   // ---------- Refresh when the Control center opens ----------
-  function all() { brief(); prints(); snake(); games(); clips(); netw(); mesh(); }
+  function all() { brief(); prints(); watch(); snake(); games(); clips(); netw(); mesh(); }
   let timer = null;
   const open = $('btn-personalize');
-  if (open) open.addEventListener('click', () => { all(); clearInterval(timer); timer = setInterval(() => { if (!document.hidden && !$('cc-panel').closest('[hidden]')) { games(); mesh(); prints(); } }, 15000); });
+  if (open) open.addEventListener('click', () => { all(); clearInterval(timer); timer = setInterval(() => { if (!document.hidden && !$('cc-panel').closest('[hidden]')) { games(); mesh(); prints(); watch(); } }, 15000); });
   setTimeout(brief, 3000);
 })();

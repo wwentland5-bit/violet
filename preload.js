@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('violet', {
     reset: () => ipcRenderer.invoke('chat:new'),
     onEvent: (cb) => listen('chat:event', cb)
   },
+  // What did I miss? (on demand)
+  missed: { show: () => ipcRenderer.invoke('missed:show') },
   // Self-test (Settings → General)
   selftest: {
     run: (opts) => ipcRenderer.invoke('selftest:run', opts || {}),
@@ -31,7 +33,8 @@ contextBridge.exposeInMainWorld('violet', {
     list: () => ipcRenderer.invoke('replays:list'),
     run: (id) => ipcRenderer.invoke('replays:run', id),
     remove: (id) => ipcRenderer.invoke('replays:remove', id),
-    rename: (id, name) => ipcRenderer.invoke('replays:rename', id, name)
+    rename: (id, name) => ipcRenderer.invoke('replays:rename', id, name),
+    schedule: (id, sch) => ipcRenderer.invoke('replays:schedule', id, sch)
   },
   // Experimental live control (Skydive-style)
   live: {
@@ -70,13 +73,18 @@ contextBridge.exposeInMainWorld('violet', {
   },
   labs: {
     call: (name, action, body) => ipcRenderer.invoke('labs', name, action, body),
-    on: (channel, cb) => ['games:changed', 'net:changed', 'mesh:changed', 'prints:changed', 'snake:changed', 'security:changed', 'health:changed', 'gametime:changed', 'deals:changed', 'home:changed', 'missions:changed', 'missions:report', 'sensors:changed', 'phone:to-chat'].includes(channel) ? listen(channel, cb) : () => {}
+    on: (channel, cb) => ['games:changed', 'net:changed', 'mesh:changed', 'prints:changed', 'snake:changed', 'security:changed', 'health:changed', 'gametime:changed', 'deals:changed', 'home:changed', 'missions:changed', 'missions:report', 'sensors:changed', 'tanks:changed', 'phone:to-chat'].includes(channel) ? listen(channel, cb) : () => {}
   },
   printer: {
     status: () => ipcRenderer.invoke('printer:status'),
     save: (cfg) => ipcRenderer.invoke('printer:save', cfg),
     refresh: () => ipcRenderer.invoke('printer:refresh'),
-    onChange: (cb) => ipcRenderer.on('printer:changed', (_e, s) => cb(s))
+    onChange: (cb) => ipcRenderer.on('printer:changed', (_e, s) => cb(s)),
+    watch: () => ipcRenderer.invoke('printer:watch'),
+    watchSave: (w) => ipcRenderer.invoke('printer:watch-save', w),
+    checkNow: () => ipcRenderer.invoke('printer:check-now'),
+    command: (cmd) => ipcRenderer.invoke('printer:command', cmd),
+    onWatch: (cb) => ipcRenderer.on('printer:watch', (_e, v) => cb(v))
   },
   routines: {
     list: () => ipcRenderer.invoke('routines:list'),

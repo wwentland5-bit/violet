@@ -446,6 +446,11 @@ class LiveAgent extends Agent {
           this.emit({ type: 'delta', text: `Replayed "${rec.name}": ${rec.steps.length} step${rec.steps.length === 1 ? '' : 's'}, no AI needed.` });
           this.replayResult = 'ok';
           ended = true;
+        } else if (!this.stopped && opts.noHandover) {
+          // Scheduled replay set to "stop and tell me": no AI
+          this.replayResult = `stopped at step ${r.at + 1}`;
+          this.emit({ type: 'delta', text: `Replay "${rec.name}" stopped at step ${r.at + 1} of ${rec.steps.length}: ${r.why}. Nothing else was done.` });
+          ended = true;
         } else if (!this.stopped) {
           // The screen changed since it was saved: let Live control finish the job from here.
           this.replayResult = `handed over at step ${r.at + 1}`;

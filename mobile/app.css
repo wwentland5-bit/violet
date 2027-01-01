@@ -545,3 +545,8 @@ body.not-connected:not(.native-offline) .nc-banner { display: flex; }
 .msn-hum { font-size: 16px; color: var(--muted, #999); }
 .msn-name { margin-left: auto; font-weight: 600; }
 .msn-chart { width: 100%; height: 45px; display: block; margin-top: 6px; }
+
+/* Print watchdog on the phone */
+.pp-watch { margin-top: 10px; display: grid; gap: 6px; }
+.pp-watch img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; background: #0c0816; }
+.pp-btns { display: flex; gap: 6px; flex-wrap: wrap; }

@@ -7,7 +7,7 @@
 // ============================================================
 const {
   app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain,
-  screen, nativeImage, dialog, shell, session, clipboard, Notification, powerSaveBlocker, safeStorage, systemPreferences } = require('electron');
+  screen, nativeImage, dialog, shell, session, clipboard, Notification, powerSaveBlocker, safeStorage, systemPreferences, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 // ---------- Control mode: what this computer needs before Violet can use the mouse and keyboard ----------
@@ -71,6 +71,11 @@ const { pathToFileURL } = require('url');
 const { ClaudeBridge, resolveClaudePath } = require('./claude');
 const { SelfTest } = require('./selftest');
 const { Replays, replayName } = require('./replays');
+const { grabFrame } = require('./camera');
+const { PrintWatchdog, JUDGE_PROMPT } = require('./watchdog');
+const { Journal, summarize, AwayWatcher } = require('./missed');
+// "What did I miss?": everything Violet tells you also goes in this short journal
+const journal = new Journal();
 const { EngineBridge, LocalBridge, listLocalModels } = require('./local-model');
 const { InputDriver } = require('./input');
 const { Agent } = require('./agent');
@@ -214,6 +219,8 @@ const DEFAULT_SETTINGS = {
   voiceHotkey: 'Alt+Shift+Space',
   // Settings → Experimental (each feature off until you turn it on)
   experimental: {},
+  missedOn: true,            // "What did I miss?" card when you come back
+  missedMin: 10,             // ...after at least this many minutes away
   wakeWord: false,
   // v2: window modes, chats, memory, projects
   windowMode: 'panel',     // 'panel' (corner) | 'full' (big window with sidebar)
@@ -330,7 +337,7 @@ let projects = null;
 let ide = null;
 let dashboard = null;
 let reminders = null;
-const { Routines, routinePrompt, ntfyPush, parseSchedule } = require('./routines');
+const { Routines, routinePrompt, ntfyPush, ntfyPhoto, parseSchedule } = require('./routines');
 const docker = require('./docker');
 const { Transfer } = require('./transfer');
 let transfer = null;
@@ -411,10 +418,62 @@ function printerStatus() {
   return { setup: true, on: true, host: cfg.host, serial: cfg.serial, hasCode: !!cfg.codeEnc, ...(printer ? printer.status() : { name: cfg.name, connected: false, stateText: 'Starting…' }) };
 }
 function printerAlert(title, message, level) {
+  journal.add('printer', title, message, level === 'alert' ? 'alert' : level === 'good' ? 'good' : 'info');
   if (!settings.printerAlerts) return;
   try { if (Notification.isSupported()) new Notification({ title, body: message, silent: false }).show(); } catch { }
   if (settings.ntfyTopic) ntfyPush(settings.ntfyServer, settings.ntfyTopic, title, message, { priority: level === 'alert' ? 5 : 3, tags: [level === 'alert' ? 'warning' : 'white_check_mark', 'printer'] }).catch(() => { });
 }
+/** Alert with the camera photo (print watchdog). */
+function printerPhotoAlert(title, message, jpeg, level) {
+  journal.add('watch', title, message, level === 'alert' ? 'alert' : level === 'good' ? 'good' : 'info');
+  try {
+    if (Notification.isSupported()) {
+      const n = new Notification({ title, body: message, icon: nativeImage.createFromBuffer(jpeg).resize({ width: 256 }) });
+      n.on('click', () => { showWindow(); send('printer:focus'); });
+      n.show();
+    }
+  } catch { /* fine */ }
+  if (settings.ntfyTopic) ntfyPhoto(settings.ntfyServer, settings.ntfyTopic, title, message, jpeg, { priority: level === 'alert' ? 5 : 3, tags: [level === 'alert' ? 'warning' : level === 'good' ? 'white_check_mark' : 'eyes', 'printer'] })
+    .catch((err) => { logError('Phone photo (ntfy)', err); ntfyPush(settings.ntfyServer, settings.ntfyTopic, title, message, { priority: level === 'alert' ? 5 : 3 }).catch(() => {}); });
+}
+
+// ----- Print watchdog: camera photo every few minutes while printing -----
+let watchdog = null;
+function printerCode() { const cfg = settings.printer || {}; return { host: cfg.host, code: openSecret(cfg.codeEnc) }; }
+async function judgePhoto(jpeg, st, model) {
+  if (settings.brain === 'local') return { error: 'The print watchdog needs Claude to look at photos (Brain is set to local).' };
+  const sess = new LiveSession({ cwd: WORKSPACE_DIR, getSettings: () => settings, guardFile: bridge.guardFile });
+  try {
+    sess.start(model === 'normal' ? (settings.normalModel || '') : 'haiku');
+    return await Promise.race([
+      sess.turn({ text: JUDGE_PROMPT(st), imageB64: jpeg.toString('base64') }),
+      new Promise(r => setTimeout(() => r({ error: 'The AI took too long to look at the photo.' }), 90000))
+    ]);
+  } finally { sess.close(); }
+}
+function ensureWatchdog() {
+  if (watchdog) return watchdog;
+  watchdog = new PrintWatchdog({
+    dir: path.join(USER_DIR, 'printer-photos'),
+    getSettings: () => settings,
+    status: () => (printer ? printer.status() : null),
+    grab: () => grabFrame(printerCode()),
+    judge: judgePhoto,
+    pause: async () => { if (printer) printer.command('pause'); },
+    alert: printerPhotoAlert,
+    onEvent: () => send('printer:watch', watchView())
+  });
+  watchdog.start();
+  return watchdog;
+}
+function watchView() {
+  const v = ensureWatchdog().view();
+  // A small copy of the last photo for the screens
+  let photo = '';
+  try { if (v.last && v.last.photo) photo = 'data:image/jpeg;base64,' + nativeImage.createFromPath(v.last.photo).resize({ width: 640 }).toJPEG(75).toString('base64'); } catch { /* gone */ }
+  return { ...v, last: v.last ? { ...v.last, photo: undefined } : null, pausedBy: v.pausedBy ? { ...v.pausedBy, photo: undefined } : null, photo, state: printer ? printer.status().state : '' };
+}
+
 function startPrinter() {
   if (printer) { printer.stop(); printer.removeAllListeners(); printer = null; }
   const cfg = settings.printer || {};
@@ -425,9 +484,12 @@ function startPrinter() {
   printer.on('change', () => { if (Date.now() - lastSent > 1500) { lastSent = Date.now(); send('printer:changed', printerStatus()); } });
   printer.on('transition', ({ from, to, status: st }) => {
     send('printer:changed', printerStatus());
-    if (labs) labs.onPrinterTransition(from, to, st);
+    if (labs) { labs.prints.causeOf = () => ensureWatchdog().cause(); labs.onPrinterTransition(from, to, st); }
     const job = st.job ? `"${st.job}"` : 'Your print';
-    if (to === 'FINISH') printerAlert(`${st.name}: print finished`, `${job} is done. ✅`, 'good');
+    const wd = ensureWatchdog(), wc = wd.cfg();
+    wd.onTransition(from, to, st).then((r) => { if (r && r.photo && labs) labs.prints.setPhoto(r.photo); if (to === 'FINISH' && wc.on && wc.finishPhoto && !r) printerAlert(`${st.name}: print finished`, `${job} is done. ✅`, 'good'); send('printer:watch', watchView()); }).catch(() => {});
+    if (to === 'FINISH' && !(wc.on && wc.finishPhoto)) printerAlert(`${st.name}: print finished`, `${job} is done. ✅`, 'good');
+    else if (to === 'FINISH') { /* the watchdog sends the finish photo (or the plain alert if the camera is busy) */ }
     else if (to === 'FAILED') printerAlert(`${st.name}: print failed`, `${job} stopped at ${st.percent}% (layer ${st.layer}/${st.layers}).`, 'alert');
     else if (to === 'PAUSE') printerAlert(`${st.name}: print paused`, `${job} paused at ${st.percent}%. It may need you (filament out, or a problem).`, 'alert');
     else if (to === 'RUNNING' && from !== 'PAUSE') printerAlert(`${st.name}: print started`, `${job}: about ${st.minutesLeft} min.`, 'good');
@@ -1132,6 +1194,53 @@ function onLiveHotkey() {
   if (barOpen()) { closeLiveBar(); return; }
   openLiveBar();
   send('live:hotkey', {});
+}
+
+// ----- "What did I miss?" card -----
+let missedWin = null;
+function showMissed(card) {
+  if (!card) return false;
+  const d = screen.getPrimaryDisplay().workArea;
+  const w = 380;
+  if (!missedWin || missedWin.isDestroyed()) {
+    missedWin = new BrowserWindow({
+      width: w, height: 200, x: d.x + d.width - w - 16, y: d.y + 16, frame: false, transparent: true, resizable: false, skipTaskbar: true, show: false,
+      alwaysOnTop: true, backgroundColor: '#00000000', minimizable: false, maximizable: false, fullscreenable: false,
+      webPreferences: { preload: path.join(__dirname, 'missed-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+    });
+    missedWin.loadFile(path.join(__dirname, 'src', 'missed.html'));
+    missedWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    missedWin.webContents.on('will-navigate', (e) => e.preventDefault());
+    missedWin.on('closed', () => { missedWin = null; });
+  }
+  const go = () => { if (!missedWin) return; missedWin.setBounds({ x: d.x + d.width - w - 16, y: d.y + 16, width: w, height: 200 }); missedWin.webContents.send('missed:card', card); missedWin.showInactive(); };
+  if (missedWin.webContents.isLoading()) missedWin.webContents.once('did-finish-load', go); else go();
+  return true;
+}
+let lastBack = 0;
+const awayWatcher = new AwayWatcher({
+  minAwayMin: () => Math.max(2, Math.min(240, Number(settings.missedMin) || 10)),
+  onBack: (since) => { lastBack = Date.now(); if (settings.missedOn !== false) showMissed(summarize(journal, since)); }
+});
+let screenLocked = false;
+
+// ----- Scheduled replays -----
+let scheduledRun = null; // { id, noHandover } picked up by live:start
+function checkReplaySchedules() {
+  let due;
+  try { due = replays().due(new Date()); } catch { return; }
+  for (const { replay: r, slot } of due) {
+    const lastChance = (() => { const [h, m] = r.schedule.time.split(':').map(Number); const at = new Date(); at.setHours(h, m, 0, 0); return Date.now() - at >= 13 * 60000; })();
+    const skip = (why) => { replays().markSlot(r.id, slot); journal.add('replay', `Skipped "${r.name}"`, why, 'info'); routineNotify({ id: 'replay' }, `Replay "${r.name}" skipped`, why, 'info'); };
+    if (!liveReady()) { skip('Live control is off (Settings → Experimental).'); continue; }
+    if (screenLocked) { if (lastChance) skip('The computer was locked.'); continue; }
+    if (isBusy() || scheduledRun) { if (lastChance) skip('Violet was busy the whole time.'); continue; }
+    replays().markSlot(r.id, slot);
+    scheduledRun = { id: r.id, noHandover: !r.schedule.handover };
+    send('live:typed', { text: `Replay: ${r.name}` });
+    setTimeout(() => { if (scheduledRun && scheduledRun.id === r.id && !(liveAgent && liveAgent.running)) scheduledRun = null; }, 60000);
+    break; // one at a time
+  }
 }
 
 // ----- Replays: Live tasks saved to run again without AI -----
@@ -2049,6 +2158,7 @@ function askFromMesh(question, who) {
 }
 /** Tell the user: notification on this computer + their phone (ntfy) */
 function routineNotify(r, title, message, level) {
+  journal.add('alert', title, message, level === 'alert' ? 'alert' : 'info');
   try { if (Notification.isSupported()) new Notification({ title: `Violet: ${title}`, body: String(message).slice(0, 240), icon: path.join(__dirname, 'assets', 'icon.png') }).show(); } catch { /* fine */ }
   if (settings.ntfyTopic) {
     ntfyPush(settings.ntfyServer, settings.ntfyTopic, title, message, { priority: level === 'alert' ? 4 : 3, tags: [level === 'alert' ? 'warning' : level === 'good' ? 'white_check_mark' : 'sparkles'] })
@@ -2430,9 +2540,17 @@ function setupIpc() {
     chats.addUser(text.trim().slice(0, 2000), { kind: 'control', live: true });
     useChatSession();
     if (liveAgent.session) liveAgent.session.guardFile = bridge.guardFile;
-    liveAgent.run(text.trim().slice(0, 2000), { followUp: followUp && !rec, replay: rec || undefined }).then(() => {
+    const sched = rec && scheduledRun && scheduledRun.id === rec.id ? scheduledRun : null;
+    scheduledRun = null;
+    liveAgent.run(text.trim().slice(0, 2000), { followUp: followUp && !rec, replay: rec || undefined, noHandover: !!(sched && sched.noHandover) }).then(() => {
       liveListening = false;
       if (rec) replays().noteRun(rec.id, liveAgent.replayResult || 'ok');
+      if (sched) {
+        const res = liveAgent.replayResult || 'ok';
+        const ok = res === 'ok';
+        journal.add('replay', ok ? `Ran "${rec.name}"` : `"${rec.name}" didn't finish`, ok ? `${rec.steps.length} steps, no AI` : res, ok ? 'good' : 'alert');
+        routineNotify({ id: 'replay' }, ok ? `Replay "${rec.name}" done` : `Replay "${rec.name}" stopped`, ok ? `All ${rec.steps.length} steps ran, no AI needed.` : `It ${res}. Open Violet to see where.`, ok ? 'good' : 'alert');
+      }
       chats.setSession(bridge.sessionId); send('chats:changed'); send('live:ended');
       // The Live bar stays open for follow-ups (like Skydive); the main window only comes back if it was closed.
       pushBar({ running: false, asking: false, status: barState.message ? 'Done. Say or type what\'s next.' : 'Ready' });
@@ -2487,6 +2605,23 @@ function setupIpc() {
     return { ok: true };
   });
   ipcMain.handle('replays:remove', (_e, id) => { replays().remove(String(id)); return { ok: true, items: replays().list() }; });
+  ipcMain.handle('replays:schedule', (_e, id, sch) => { try { replays().setSchedule(String(id), sch); return { ok: true, items: replays().list() }; } catch (err) { return { ok: false, error: err.message }; } });
+  // ----- Print watchdog -----
+  ipcMain.handle('printer:watch', () => watchView());
+  ipcMain.handle('printer:watch-save', (_e, w = {}) => {
+    const cur = settings.watchdog || {};
+    settings.watchdog = { on: 'on' in w ? !!w.on : !!cur.on, autoPause: 'autoPause' in w ? !!w.autoPause : cur.autoPause !== false, everyMin: [5, 10, 15, 30].includes(Number(w.everyMin)) ? Number(w.everyMin) : (cur.everyMin || 10),
+      finishPhoto: 'finishPhoto' in w ? !!w.finishPhoto : cur.finishPhoto !== false, model: w.model === 'normal' ? 'normal' : w.model === 'fast' ? 'fast' : (cur.model || 'fast') };
+    saveSettings();
+    return watchView();
+  });
+  ipcMain.handle('printer:check-now', async () => { if (!printer || !printer.connected) return { ok: false, error: 'The printer isn\'t connected.' }; await ensureWatchdog().check(); return { ok: true, ...watchView() }; });
+  ipcMain.handle('printer:command', (_e, cmd) => { try { if (!printer) throw new Error('The printer isn\'t set up.'); printer.command(String(cmd)); journal.add('printer', `You pressed ${cmd}`, '', 'info'); return { ok: true }; } catch (err) { return { ok: false, error: err.message }; } });
+  // ----- What did I miss? -----
+  ipcMain.handle('missed:show', () => ({ ok: showMissed(summarize(journal, lastBack || Date.now() - 12 * 3600000)) }));
+  ipcMain.on('missed:open', (e) => { if (missedWin && e.sender === missedWin.webContents) { missedWin.hide(); showWindow(); } });
+  ipcMain.on('missed:close', (e) => { if (missedWin && e.sender === missedWin.webContents) missedWin.hide(); });
+  ipcMain.on('missed:size', (e, h) => { if (missedWin && e.sender === missedWin.webContents) { const b = missedWin.getBounds(); missedWin.setBounds({ ...b, height: Math.max(80, Math.min(520, Math.round(Number(h) || 200))) }); } });
   ipcMain.handle('replays:rename', (_e, id, name) => ({ ok: replays().rename(String(id), name), items: replays().list() }));
   ipcMain.on('bar:size', (e, h) => {
     if (!fromBar(e)) return;
@@ -2570,6 +2705,8 @@ function setupIpc() {
     if (!patch || typeof patch !== 'object') return { ok: false };
     const result = { ok: true };
 
+    if ('missedMin' in patch) patch.missedMin = Math.max(2, Math.min(240, Math.round(Number(patch.missedMin) || 10)));
+    if ('missedOn' in patch) patch.missedOn = !!patch.missedOn;
     if (patch.hotkey && patch.hotkey !== settings.hotkey) {
       if (registerHotkey(patch.hotkey)) {
         settings.hotkey = patch.hotkey;
@@ -3065,6 +3202,7 @@ if (!app.requestSingleInstanceLock()) {
     labs = new Labs({
       userDir: USER_DIR, documentsDir: app.getPath('documents'), getSettings: () => settings, saveSettings, send,
       notify: (title, message, level, url) => {
+        journal.add(/^🎯|^📋/.test(title) ? 'mission' : /tank|heat|enclosure|sensor/i.test(title) ? 'tank' : 'alert', String(title).replace(/^[^\w"]+/, ''), message, level === 'alert' || level === 'urgent' ? 'alert' : level === 'good' ? 'good' : 'info');
         try {
           if (Notification.isSupported()) {
             const n = new Notification({ title: `Violet: ${title}`, body: String(message).slice(0, 240), icon: path.join(__dirname, 'assets', 'icon.png') });
@@ -3077,6 +3215,7 @@ if (!app.requestSingleInstanceLock()) {
       clipboard, docker, transfer: () => transfer, fleet, reminders: () => reminders, widgets: () => widgets, printerStatus, stats: statsMod,
       runAI: askFromMesh,
       storyAI: askForStory,
+      watch: { view: () => watchView(), check: async () => { if (!printer || !printer.connected) throw new Error('The printer isn\'t connected.'); await ensureWatchdog().check(); }, command: (c) => { if (!printer) throw new Error('The printer isn\'t set up.'); printer.command(c); journal.add('printer', `Phone pressed ${c}`, '', 'info'); } },
       replaysList: () => replays().list(),
       webAI: askWithWeb,
       missionAI: runMissionAI,
@@ -3131,6 +3270,16 @@ if (!app.requestSingleInstanceLock()) {
       pickFolder: async () => { const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] }); return r.canceled ? '' : r.filePaths[0]; }
     });
     labs.start();
+    // "What did I miss?" + scheduled replays
+    try {
+      powerMonitor.on('lock-screen', () => { screenLocked = true; awayWatcher.lock(); });
+      powerMonitor.on('unlock-screen', () => { screenLocked = false; awayWatcher.unlock(); });
+      powerMonitor.on('resume', () => awayWatcher.unlock());
+      powerMonitor.on('suspend', () => awayWatcher.lock());
+    } catch { /* not on this OS */ }
+    setInterval(() => { try { awayWatcher.idle(powerMonitor.getSystemIdleTime()); } catch { /* fine */ } }, 30000);
+    setInterval(checkReplaySchedules, 30000);
+    ensureWatchdog();
     LocalTools.fileBrain = labs.files;   // the local model's SearchMyFiles tool
     cardBook = new Cards({ file: path.join(USER_DIR, 'cards.json'), csvFile: path.join(app.getPath('documents'), 'Violet', 'Card collection.csv') });
     routines = new Routines({ file: path.join(USER_DIR, 'routines.json'), runAI: runRoutineAI, notify: routineNotify, onChange: (list) => send('routines:changed', list) });
