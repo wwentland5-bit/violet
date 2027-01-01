@@ -160,6 +160,8 @@ function baseActions() {
     { label: 'Control mode (mouse & keyboard)', icon: '🖱', run: () => { showView('chat'); if (!control) controlBtn.click(); } },
     { label: 'Look at my screen', icon: '👁', run: () => { showView('chat'); if (!look) lookBtn.click(); } },
     { label: 'Export this chat to Markdown', icon: '⬇', run: exportChat },
+    { label: 'Year in review', icon: '★', run: () => window.VioletYear && window.VioletYear.open() },
+    { label: 'Run self-test', icon: '✓', run: () => { openSettings(); const t = document.querySelector('.tab[data-tab="general"]'); if (t) t.click(); const b = document.getElementById('st-run'); if (b) b.scrollIntoView({ block: 'center' }); } },
     { label: 'Settings', key: 'Ctrl+,', icon: '⚙', run: openSettings },
     { label: 'Keyboard shortcuts', key: '?', icon: '⌨', keep: true, run: () => { palQ.value = '?'; renderPalette(); } },
     { label: 'Hide Violet', key: 'Esc', icon: '—', run: () => window.violet.win.hide() }
@@ -280,6 +282,7 @@ function setupPalette() {
 // ============================================================
 const SLASH = [
   { cmd: '/new', desc: 'Start a new chat', run: () => newChat() },
+  { cmd: '/year', desc: 'Your year in review', run: () => window.VioletYear && window.VioletYear.open() },
   { cmd: '/claude', arg: 'message', desc: 'Send this one message to Claude (Auto brain)', run: (a) => { if (a) sendFromSlash('/claude ' + a); else toast('Type your message after /claude'); } },
   { cmd: '/local', arg: 'message', desc: 'Send this one message to the local model (Auto brain)', run: (a) => { if (a) sendFromSlash('/local ' + a); else toast('Type your message after /local'); } },
   { cmd: '/mode', arg: 'normal · coding · quick · teach', desc: 'How Violet answers', run: async (a) => {

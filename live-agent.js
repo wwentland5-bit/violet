@@ -19,6 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const { partialPlan } = require('./live-session');
+const { patchDiff, REPLAYABLE, NEEDS_LOOK, MATCH } = require('./replays');
 const { Agent, parsePlan, describe, CONTROL_RULES } = require('./agent');
 const { captureScreen, clearScreenshots } = require('./screen');
 
@@ -99,7 +100,12 @@ class LiveAgent extends Agent {
     this.interrupted = false;
     this.expected = null;    // where Violet last left the mouse
     this.session = opts.session || null; // fast engine (LiveSession), optional
-    this.beforeKeys = opts.beforeKeys || (async () => {}); // make sure the Live bar isn't holding keyboard focus
+    this.beforeKeys = opts.beforeKeys || (async () => {});
+    this.getDisplay = opts.getDisplay || (() => undefined); // which monitor (undefined = main)
+    this.patchAt = opts.patchAt || null; // (shot, x, y) -> fingerprint, for replays
+    this.recording = null;               // what this task did, for "Save as replay"
+    this.lastRecording = null;
+    this.replaying = false; // make sure the Live bar isn't holding keyboard focus
     this.askTimeoutMs = opts.askTimeoutMs || 180000;
     this.turnSeq = 0;
     this.wakeThink = null;
@@ -120,6 +126,7 @@ class LiveAgent extends Agent {
     if (!this.running || !t) return false;
     if (isStopWords(t)) { this.stop(); return true; }
     this.said.push(t);
+    if (this.recording && !this.asking) this.recording.clean = false; // corrected mid-task: don't offer it as a replay
     this.emit({ type: 'step', step: 0, thought: `You said: "${t}"`, actions: [] });
     this.overlay.status(`Got it: "${t.slice(0, 60)}"`);
     if (this.thinking) {
@@ -239,6 +246,7 @@ class LiveAgent extends Agent {
     if (this.said.length) return { line: 'Skipped the rest: the user said something new.', cut: true };
     if (this.userHasMouse()) {
       await this.waitForMouse();
+      if (this.recording) this.recording.clean = false;
       return { line: 'Paused: the user moved the mouse, so the screen may have changed. Look again.', cut: true };
     }
     const what = describe(a);
@@ -247,6 +255,7 @@ class LiveAgent extends Agent {
       const go = await this.countdown(hold, live.holdSec);
       if (!go) {
         if (this.stopped) return { line: 'Stopped.', cut: true };
+        if (this.recording) this.recording.clean = false;
         return { line: `CANCELLED by the user: ${what} (${hold}). Don't retry it unless they ask.`, cut: true };
       }
     }
@@ -255,8 +264,11 @@ class LiveAgent extends Agent {
     try {
       if (a.type === 'type' || a.type === 'key') await this.beforeKeys();
       await this.glideTo(a, shot);
+      // Fingerprint the spot BEFORE acting (that's what the screen looks like when it's right to click)
+      const patch = this.recording && !this.replaying && NEEDS_LOOK.has(a.type) && this.patchAt ? this.fingerprint(shot, a) : null;
       await this.exec(a, shot); this.track(a, shot); line = `OK: ${what}`;
-    } catch (err) { line = `FAILED: ${what} (${err.message})`; }
+      if (this.recording && !this.replaying && REPLAYABLE.has(a.type)) this.recording.steps.push({ a, thought, patch, w: shot.width, h: shot.height });
+    } catch (err) { line = `FAILED: ${what} (${err.message})`; if (this.recording) this.recording.clean = false; }
     await sleep(delay);
     return { line };
   }
@@ -349,6 +361,48 @@ class LiveAgent extends Agent {
     } finally { this.thinking = false; }
   }
 
+  fingerprint(shot, a) {
+    try { return this.patchAt(shot, a.x ?? shot.width / 2, a.y ?? shot.height / 2); } catch { return null; }
+  }
+
+  /**
+   * Play a saved replay without asking the AI.
+   * Returns { ok } or { ok: false, at, why } when the screen looked different (or you stepped in).
+   */
+  async replaySteps(rec, live, delay) {
+    const n = rec.steps.length;
+    let shot = null;
+    this.replaying = true;
+    try {
+      for (let i = 0; i < n; i++) {
+        if (this.stopped) return { ok: false, at: i, why: 'stopped' };
+        const s = rec.steps[i];
+        const grab = () => captureScreen(this.screensDir, `replay-${i}`, this.shotWindows(), { maxWidth: s.w || 1024, quality: 70, display: this.getDisplay() });
+        if (NEEDS_LOOK.has(s.a.type)) {
+          if (!s.patch || !this.patchAt) return { ok: false, at: i, why: 'this step has no saved picture to check against' };
+          let matched = false;
+          const t0 = Date.now();
+          this.overlay.status(`Replay ${i + 1}/${n}: checking the screen…`);
+          // Wait up to 6 s for it to look right (pages and menus take a moment to open)
+          while (!this.stopped && Date.now() - t0 < 6000) {
+            shot = await grab();
+            if (s.w && (shot.width !== s.w || shot.height !== s.h)) return { ok: false, at: i, why: 'the screen size is different from when it was saved' };
+            if (patchDiff(this.fingerprint(shot, s.a), s.patch) <= MATCH) { matched = true; break; }
+            await sleep(400);
+          }
+          if (this.stopped) return { ok: false, at: i, why: 'stopped' };
+          if (!matched) return { ok: false, at: i, why: `step ${i + 1} (${describe(s.a)}) didn't look the same as last time` };
+        } else if (!shot) shot = await grab();
+        this.overlay.status(`Replay ${i + 1}/${n}: ${label(s.a)}`);
+        this.emit({ type: 'step', step: i + 1, thought: `Replay step ${i + 1} of ${n}`, actions: [label(s.a)] });
+        const r = await this.doAction(s.a, shot, s.thought, live, delay); // countdown, mouse takeover and glide still apply
+        if (r.cut || /^FAILED/.test(r.line)) return { ok: false, at: i, why: r.line.replace(/^(OK|FAILED): /, '') };
+        await sleep(150);
+      }
+      return { ok: true };
+    } finally { this.replaying = false; }
+  }
+
   /**
    * @param {string} task
    * @param {{followUp?: boolean}} [opts] followUp = another task from the same open Live bar:
@@ -356,6 +410,10 @@ class LiveAgent extends Agent {
    */
   async run(task, opts = {}) {
     if (this.running) return;
+    this.recording = opts.replay ? null : { task, steps: [], clean: true };
+    this.doneOk = false;
+    this.replayResult = '';
+    this.lastRecording = null;
     this.running = true;
     this.stopped = false;
     this.said = [];
@@ -381,12 +439,29 @@ class LiveAgent extends Agent {
 
     try {
       await this.input.start();
-      while (step < maxSteps && !this.stopped) {
+      if (opts.replay) {
+        const rec = opts.replay;
+        const r = await this.replaySteps(rec, live, delay);
+        if (r.ok) {
+          this.emit({ type: 'delta', text: `Replayed "${rec.name}": ${rec.steps.length} step${rec.steps.length === 1 ? '' : 's'}, no AI needed.` });
+          this.replayResult = 'ok';
+          ended = true;
+        } else if (!this.stopped) {
+          // The screen changed since it was saved: let Live control finish the job from here.
+          this.replayResult = `handed over at step ${r.at + 1}`;
+          this.emit({ type: 'step', step: 0, thought: `Replay stopped at step ${r.at + 1} of ${rec.steps.length}: ${r.why}. Handing the rest to Live control.`, actions: [] });
+          task = rec.task || task;
+          feedback = r.at > 0
+            ? `A saved replay of this task already did steps 1 to ${r.at} of ${rec.steps.length}, then ${r.why}. Look at the screen and finish the task from here.`
+            : `A saved replay of this task couldn't start because ${r.why}. Do the task yourself from what's on screen now.`;
+        } else this.replayResult = 'stopped';
+      }
+      while (!ended && step < maxSteps && !this.stopped) {
         step++;
         // Fresh fast session every 20 steps so old screenshots don't slow it down.
         let first = step === 1;
         if (this.fastOk() && ++sinceFresh > 20) { sinceFresh = 1; first = true; if (this.session) this.session.used = true; }
-        const shot = await captureScreen(this.screensDir, `live-${step}`, this.shotWindows(), { maxWidth: fast ? 1024 : 1280, quality: fast ? 65 : 78 });
+        const shot = await captureScreen(this.screensDir, `live-${step}`, this.shotWindows(), { maxWidth: fast ? 1024 : 1280, quality: fast ? 65 : 78, display: this.getDisplay() });
         const rel = path.join('screens', path.basename(shot.file)).replace(/\\/g, '/');
         const heard = this.said.splice(0);
         const heardText = heard.length ? `\n\nUSER SAID (newest last):\n${heard.map(h => `- "${h}"`).join('\n')}` : '';
@@ -396,7 +471,7 @@ class LiveAgent extends Agent {
           const progress = step > 1 && recent.length ? `\n\nPROGRESS SO FAR (you already did this):\n${recent.slice(-6).map(r => `- ${r}`).join('\n')}` : '';
           prompt = this.followUp && step === 1
             ? `NEW TASK (the last one is finished, keep the same rules): ${task}`
-            : `<violet_instructions>\n${this.buildInstructions(false)}\n\n${CONTROL_RULES}\n\n${LIVE_RULES}${prefs ? `\n\nTHE USER'S LIVE CONTROL PREFERENCES (follow these):\n${prefs}` : ''}\n</violet_instructions>\n\nTASK: ${task}${progress}${feedback && step > 1 ? `\n\nResults of your last actions:\n${feedback}` : ''}`;
+            : `<violet_instructions>\n${this.buildInstructions(false)}\n\n${CONTROL_RULES}\n\n${LIVE_RULES}${prefs ? `\n\nTHE USER'S LIVE CONTROL PREFERENCES (follow these):\n${prefs}` : ''}\n</violet_instructions>\n\nTASK: ${task}${progress}${feedback ? `\n\n${step > 1 ? 'Results of your last actions:\n' : ''}${feedback}` : ''}`;
           prompt += heardText;
         } else {
           prompt = `${feedback ? `Results of your last actions:\n${feedback}` : 'Keep going.'}${heardText}`;
@@ -440,9 +515,11 @@ class LiveAgent extends Agent {
           // Ask, then wait for your answer (voice or typed in the Live bar) and keep going.
           const q = String(plan.message || 'I need your input to continue.');
           this.emit({ type: 'question', text: q });
+          this.asking = true;
           this.overlay.status(`Question: ${q.slice(0, 80)}`);
           const t0 = Date.now();
           while (!this.stopped && !this.said.length && Date.now() - t0 < this.askTimeoutMs) await sleep(150);
+          this.asking = false;
           if (this.stopped) break;
           if (!this.said.length) { this.emit({ type: 'delta', text: q }); this.emit({ type: 'ask' }); ended = true; break; }
           feedback = `You asked: "${q.slice(0, 200)}". The user answered (see USER SAID). Keep going with the task.`;
@@ -450,6 +527,7 @@ class LiveAgent extends Agent {
         }
         if (plan.status === 'done') {
           if (this.said.length) { feedback = 'You said done, but the user just said something new.'; continue; }
+          this.doneOk = true;
           this.emit({ type: 'delta', text: String(plan.message || 'Done!') });
           ended = true;
           break;
@@ -470,6 +548,10 @@ class LiveAgent extends Agent {
         if (!cutShort) await sleep(fast ? 120 : 250);
       }
 
+      if (ended && !this.stopped && this.doneOk && this.recording && this.recording.clean && this.recording.steps.length) {
+        this.lastRecording = { task: this.recording.task, steps: this.recording.steps };
+        this.emit({ type: 'recorded', steps: this.recording.steps.length });
+      }
       if (this.stopped) this.emit({ type: 'delta', text: 'Stopped. You have control back.' });
       else if (!ended && step >= maxSteps) this.emit({ type: 'delta', text: `I stopped after ${maxSteps} live steps so I don't run forever. Tell me to keep going.` });
       if (pointed && !this.stopped) await sleep(3500); // leave the ring up long enough to see

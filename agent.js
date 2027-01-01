@@ -88,6 +88,13 @@ function parsePlan(text) {
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : NaN);
 
+/** Click calibration from the Self-test: scale then shift. Bad values = no change. */
+function calibration(settings) {
+  const c = (settings && settings.clickCal) || {};
+  const ok = (v, lo, hi, d) => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : d);
+  return { sx: ok(c.sx, 0.8, 1.25, 1), sy: ok(c.sy, 0.8, 1.25, 1), dx: ok(c.dx, -200, 200, 0), dy: ok(c.dy, -200, 200, 0) };
+}
+
 class Agent {
   constructor({ bridge, input, overlay, screensDir, getSettings, buildInstructions, emit, hideWindows, setEscGuard }) {
     this.bridge = bridge;
@@ -115,7 +122,10 @@ class Agent {
     if (Number.isNaN(sx) || Number.isNaN(sy)) throw new Error('Missing x/y');
     const cx = Math.max(0, Math.min(shot.width - 1, sx));
     const cy = Math.max(0, Math.min(shot.height - 1, sy));
-    return [Math.round(cx * shot.scaleX), Math.round(cy * shot.scaleY)];
+    // Self-test calibration (Settings → General → Self-test) fixes clicks that land a bit off
+    const cal = calibration(this.getSettings && this.getSettings());
+    const lx = cx * shot.scaleX * cal.sx + cal.dx, ly = cy * shot.scaleY * cal.sy + cal.dy;
+    return [Math.round((shot.offsetX || 0) + lx), Math.round((shot.offsetY || 0) + ly)];
   }
 
   async exec(a, shot) {
@@ -275,4 +285,4 @@ class Agent {
   }
 }
 
-module.exports = { Agent, parsePlan, describe, CONTROL_RULES };
+module.exports = { calibration, Agent, parsePlan, describe, CONTROL_RULES };

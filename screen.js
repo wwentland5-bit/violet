@@ -22,7 +22,8 @@ function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 async function captureScreen(dir, name, hideWindows = [], opts = {}) {
   fs.mkdirSync(dir, { recursive: true });
 
-  const display = screen.getPrimaryDisplay();
+  // Live control can pick another monitor (the one your mouse is on); everything else uses the main one.
+  const display = opts.display || screen.getPrimaryDisplay();
   // Physical pixels (what the mouse driver uses, since it's DPI aware)
   const physW = Math.round(display.size.width * display.scaleFactor);
   const physH = Math.round(display.size.height * display.scaleFactor);
@@ -59,14 +60,33 @@ async function captureScreen(dir, name, hideWindows = [], opts = {}) {
   // Mac moves the mouse in "points" (half the pixels on a Retina screen); Windows/Linux use pixels
   const mouseW = process.platform === 'darwin' ? display.size.width : physW;
   const mouseH = process.platform === 'darwin' ? display.size.height : physH;
+  const origin = displayOrigin(display);
   return {
     file,
     width,
     height,
-    // multiply screenshot coords by these to get mouse coordinates
+    displayId: display.id,
+    // multiply screenshot coords by these (then add the offset) to get mouse coordinates
     scaleX: mouseW / width,
-    scaleY: mouseH / height
+    scaleY: mouseH / height,
+    offsetX: origin.x,
+    offsetY: origin.y
   };
+}
+
+/**
+ * Where a monitor's top-left corner is, in mouse coordinates.
+ * The main monitor is 0,0. Mac: points. Windows: real pixels. Linux: pixels (same scale assumed).
+ */
+function displayOrigin(display) {
+  const b = display.bounds || { x: 0, y: 0 };
+  if (!b.x && !b.y) return { x: 0, y: 0 };
+  if (process.platform === 'darwin') return { x: b.x, y: b.y };
+  if (process.platform === 'win32' && typeof screen.dipToScreenPoint === 'function') {
+    const p = screen.dipToScreenPoint({ x: b.x, y: b.y });
+    return { x: Math.round(p.x), y: Math.round(p.y) };
+  }
+  return { x: Math.round(b.x * display.scaleFactor), y: Math.round(b.y * display.scaleFactor) };
 }
 
 // Delete old screenshots so the folder doesn't grow forever.
@@ -78,4 +98,4 @@ function clearScreenshots(dir) {
   } catch { /* folder may not exist yet */ }
 }
 
-module.exports = { captureScreen, clearScreenshots };
+module.exports = { captureScreen, clearScreenshots, displayOrigin };

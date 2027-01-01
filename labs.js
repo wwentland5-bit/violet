@@ -31,6 +31,7 @@ const { Missions } = require('./missions');
 const { FileBrain } = require('./rag');
 const { Sensors } = require('./sensors');
 const { Tidy } = require('./tidy');
+const { yearReview, storyPrompt } = require('./yearreview');
 
 /** GET JSON from another of my computers (Tailscale identity proves it's mine) */
 function peerGet(host, p, timeout = 8000) {
@@ -406,6 +407,21 @@ class Labs {
     }
   }
   /** Desktop app (Settings → Tools): everything the phone can do, plus setup */
+  /** Year in review: everything counted from Violet's own files on this computer. */
+  yearView(year) {
+    const y = Number(year) || new Date().getFullYear();
+    const ms = (this.missions && this.missions.data && this.missions.data.missions) || [];
+    return yearReview({
+      year: y,
+      chatsDir: path.join(this.ctx.userDir, 'chats'),
+      prints: (this.prints && this.prints.items) || [],
+      gameDays: (this.gametime && this.gametime.data && this.gametime.data.days) || {},
+      photoTimes: Object.values((this.photos && this.photos.data && this.photos.data.ids) || {}),
+      missions: ms.map(m => ({ created: m.created || m.startedAt || m.createdAt || 0, state: m.state })),
+      replays: this.ctx.replaysList ? this.ctx.replaysList() : []
+    });
+  }
+
   async desktopApi(name, action, b = {}) {
     const c = this.ctx;
     const q = new URLSearchParams(b.q != null ? { q: b.q } : {});
@@ -460,6 +476,13 @@ class Labs {
       case 'sensors:remove': this.sensors.remove(b.id); return this.sensors.view();
       case 'sensors:test': return await this.sensors.test(b.url);
       case 'sensors:firmware': c.reveal(c.firmwarePath()); return { path: c.firmwarePath() };
+      case 'year:view': return this.yearView(b.year);
+      case 'year:story': {
+        const r = this.yearView(b.year);
+        if (r.empty) throw new Error('Not enough to write about yet.');
+        if (!c.storyAI) throw new Error('Writing the recap isn\'t available.');
+        return { story: await c.storyAI(storyPrompt(r)) };
+      }
       case 'tidy:view': return this.tidy.view();
       case 'tidy:plan': await this.tidy.plan(); return this.tidy.view();
       case 'tidy:apply': { const r = await this.tidy.apply(); return { ...this.tidy.view(), result: r }; }

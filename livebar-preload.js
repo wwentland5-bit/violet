@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('bar', {
   mic: (on) => ipcRenderer.invoke('bar:mic', on),
   clear: () => ipcRenderer.invoke('bar:clear'),
   close: () => ipcRenderer.invoke('bar:close'),
+  saveReplay: () => ipcRenderer.invoke('bar:save-replay'),
   size: (h) => ipcRenderer.send('bar:size', Math.round(Number(h) || 0)),
   onState: (fn) => ipcRenderer.on('bar:state', (_e, s) => fn(s || {})),
   onFocusInput: (fn) => ipcRenderer.on('bar:focus', () => fn())

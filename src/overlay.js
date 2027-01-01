@@ -79,3 +79,10 @@ window.clearDrawings = () => {
   document.getElementById('points').textContent = '';
 };
 window.drawingCount = () => document.getElementById('draw-svg').children.length - 1 + document.getElementById('draw').querySelectorAll('.draw-note').length;
+
+// Self-test: a solid square Violet looks for in its own screenshot (it should NOT find it).
+window.testPattern = (on) => {
+  let sq = document.getElementById('test-square');
+  if (!on) { if (sq) sq.remove(); return; }
+  if (!sq) { sq = document.createElement('div'); sq.id = 'test-square'; document.body.appendChild(sq); }
+};

@@ -72,3 +72,5 @@ body.listening .orb { background: radial-gradient(circle at 35% 30%, #fff, #7dd3
 }
 .draw-note { transform: none; white-space: normal; max-width: 340px; line-height: 1.4; border-color: rgba(240, 171, 252, 0.8); }
 body.drawonly .frame, body.drawonly .pill, body.bar .pill { display: none; }
+
+#test-square { position: fixed; left: 60px; top: 60px; width: 200px; height: 200px; background: #ff00ff; }

@@ -204,6 +204,10 @@
 
         <!-- Settings view -->
     <section class="view settings" id="settings-view" hidden>
+      <div class="ss-wrap">
+        <input type="search" id="ss-input" class="ss-input" placeholder="Search settings (Ctrl+F)" autocomplete="off" aria-label="Search settings" aria-controls="ss-results" aria-expanded="false">
+        <ul class="ss-results" id="ss-results" role="listbox" hidden></ul>
+      </div>
       <div class="tabs">
         <button class="tab active" data-tab="look">Look</button>
         <button class="tab" data-tab="prompts">Prompts</button>
@@ -516,6 +520,12 @@
           </details>
         </section>
 
+        <section class="tl-sec" id="tl-year">
+          <h3>Year in review</h3>
+          <p class="hint">Your year with Violet: what you asked, prints, game time, photos backed up and more. Counted on this computer from Violet's own files.</p>
+          <div class="tl-row"><button class="btn small" id="yr-open">Open my year in review</button></div>
+        </section>
+
         <section class="tl-sec" id="tl-files">
           <h3>Ask my files</h3>
           <p class="hint">Search what's <b>inside</b> your documents, manuals, notes and code. Violet reads the folders you pick (text, code, CSV, HTML and PDFs with real text) and keeps a private index on this computer. Every chat (computer, phone, missions) quietly gets the best matching passages, with the file name.</p>
@@ -759,6 +769,19 @@
                 <option value="right">Top right</option>
               </select>
             </label>
+            <label class="field">
+              <span>Which screen</span>
+              <select id="exp-screen">
+                <option value="mouse">The one my mouse is on</option>
+                <option value="main">Always my main screen</option>
+              </select>
+            </label>
+            <div class="rp-box">
+              <h4>Replays: teach once, replay free</h4>
+              <p class="hint">When Live control finishes a task cleanly, the bar offers "Save as replay". Next time say or type "replay" and its name: Violet repeats the same clicks without asking Claude (fast, and doesn't use your plan). Before each click it checks the spot looks the same as last time. If not, Live control takes over from there.</p>
+              <label class="toggle"><input type="checkbox" id="exp-offer"><span>Offer to save finished tasks as replays</span></label>
+              <div id="rp-list" class="rp-list"></div>
+            </div>
             <form class="exp-try" id="exp-try">
               <input type="text" id="exp-try-text" placeholder="Or type a task to try it, like: open Notepad and write hi">
               <button class="btn small" type="submit">Start</button>
@@ -770,6 +793,24 @@
       </div>
 
       <div class="tab-panel" data-panel="general" hidden>
+        <section class="st-card" id="selftest">
+          <div class="st-head">
+            <div>
+              <h3>Self-test</h3>
+              <p class="hint">Checks everything that can only go wrong on this computer: Claude Code, hotkeys, your mic, screenshots, click accuracy (and fixes it), and more. Takes about 20 seconds.</p>
+            </div>
+            <button class="btn" id="st-run">Run self-test</button>
+          </div>
+          <label class="toggle"><input type="checkbox" id="st-clicks" checked><span>Click test (Violet moves your mouse for a few seconds)</span></label>
+          <label class="toggle"><input type="checkbox" id="st-speed"><span>Time a real Live control step (uses a little of your plan)</span></label>
+          <ul class="st-list" id="st-list" hidden></ul>
+          <div class="st-actions" id="st-actions" hidden>
+            <button class="btn small ghost" id="st-copy">Copy report</button>
+            <button class="btn small ghost" id="st-undo" hidden>Undo click fix</button>
+            <span class="hint" id="st-summary"></span>
+          </div>
+        </section>
+
         <h3>Hotkey</h3>
         <label class="field">
           <span>Show / hide</span>
@@ -1391,7 +1432,23 @@
   <script src="tools2.js"></script>
   <script src="missions-ui.js"></script>
   <script src="tools3.js"></script>
+  <div class="yr-modal" id="yr-modal" hidden role="dialog" aria-modal="true" aria-labelledby="yr-title">
+    <div class="yr-sheet">
+      <header class="yr-top">
+        <div>
+          <p class="yr-kicker" id="yr-kicker">Violet</p>
+          <h2 id="yr-title">Your year</h2>
+        </div>
+        <select id="yr-year" aria-label="Year"></select>
+        <button class="icon-btn" id="yr-close" aria-label="Close">✕</button>
+      </header>
+      <div id="yr-body"></div>
+    </div>
+  </div>
+  <script src="year.js"></script>
   <script src="live.js"></script>
+  <script src="selftest-ui.js"></script>
+  <script src="settings-search.js"></script>
   <script src="health.js"></script>
 </body>
 </html>

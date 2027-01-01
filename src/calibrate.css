@@ -1,0 +1,7 @@
+html, body { margin: 0; height: 100%; background: #120c1e; color: #f3eefe; font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; overflow: hidden; cursor: crosshair; user-select: none; }
+.msg { position: fixed; left: 50%; top: 50%; transform: translate(-50%, 90px); text-align: center; max-width: 460px; color: #cbbfe8; }
+.msg h1 { margin: 0 0 4px; font-size: 20px; color: #f3eefe; font-weight: 600; }
+.target { position: fixed; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; border: 3px solid #a78bfa; box-sizing: border-box; }
+.target::after { content: ""; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: #f0abfc; }
+.target.hit { border-color: #4ade80; }
+.dot { position: fixed; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: #4ade80; }

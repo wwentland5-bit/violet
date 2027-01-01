@@ -37,3 +37,5 @@ input {
 input::placeholder { color: color-mix(in srgb, var(--bar-text) 50%, transparent); }
 input:focus { border-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .orb { animation: none !important; } }
+.text-btn.save { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.text-btn.save:hover { background: color-mix(in srgb, var(--accent) 45%, transparent); }

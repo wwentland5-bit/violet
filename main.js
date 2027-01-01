@@ -68,7 +68,9 @@ const { Progress, PROGRESS_PROMPT, SUGGEST_PROMPT, suggestions } = require('./pr
 const progress = new Progress();   // how far along the current task is (computer + phone)
 const { pathToFileURL } = require('url');
 
-const { ClaudeBridge } = require('./claude');
+const { ClaudeBridge, resolveClaudePath } = require('./claude');
+const { SelfTest } = require('./selftest');
+const { Replays, replayName } = require('./replays');
 const { EngineBridge, LocalBridge, listLocalModels } = require('./local-model');
 const { InputDriver } = require('./input');
 const { Agent } = require('./agent');
@@ -1015,8 +1017,9 @@ function createOverlay() {
 const overlay = {
   show() {
     if (!overlayWin || overlayWin.isDestroyed()) createOverlay();
-    const b = screen.getPrimaryDisplay().bounds;
-    overlayWin.setBounds(b);
+    // Live control may be on another monitor; everything else uses the main one
+    const liveUi = (liveAgent && liveAgent.running) || barOpen() || liveDrawings > 0;
+    overlayWin.setBounds((liveUi ? liveDisplay() : screen.getPrimaryDisplay()).bounds);
     overlayWin.showInactive();
     if (tray) tray.setContextMenu(buildTrayMenu());
   },
@@ -1075,23 +1078,51 @@ const EXP_DEFAULTS = {
   liveInstructions: '',      // "Use Gmail for email", etc.
   liveBarBg: '',             // Live bar colors ('' = Violet's)
   liveBarText: '',
-  liveBarPos: 'center'       // center | left | right (drag the bar to change)
+  liveBarPos: 'center',      // center | left | right (drag the bar to change)
+  liveScreen: 'mouse',       // mouse = the monitor your mouse is on, main = main monitor
+  replayOffer: true          // offer "Save as replay" after a Live task
 };
 const exp = () => ({ ...EXP_DEFAULTS, ...(settings.experimental && typeof settings.experimental === 'object' ? settings.experimental : {}) });
 const liveReady = () => { const e = exp(); return !!(e.liveControl && e.liveAck); };
 let liveListening = false;
 
-// Mouse position in the same space Violet clicks in (Mac = points, Windows/Linux = pixels)
+// ----- Which monitor Live control works on -----
+// "mouse" (default) = the one your mouse is on when a task starts, "main" = the main monitor.
+let liveDisp = null;
+function pickLiveDisplay() {
+  try {
+    liveDisp = exp().liveScreen === 'main' ? screen.getPrimaryDisplay() : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  } catch { liveDisp = screen.getPrimaryDisplay(); }
+  return liveDisp;
+}
+const liveDisplay = () => {
+  // The monitor may have been unplugged since
+  if (liveDisp && screen.getAllDisplays().some(d => d.id === liveDisp.id)) return liveDisp;
+  return pickLiveDisplay();
+};
+
+// Mouse position in the same space Violet clicks in (Mac = points, Windows = real pixels, Linux = pixels)
 function cursorMouse() {
   const p = screen.getCursorScreenPoint();
-  const d = screen.getPrimaryDisplay();
-  const f = process.platform === 'darwin' ? 1 : d.scaleFactor;
-  return { x: Math.round((p.x - d.bounds.x) * f), y: Math.round((p.y - d.bounds.y) * f) };
+  if (process.platform === 'darwin') return { x: Math.round(p.x), y: Math.round(p.y) };
+  if (process.platform === 'win32' && typeof screen.dipToScreenPoint === 'function') { const q = screen.dipToScreenPoint(p); return { x: Math.round(q.x), y: Math.round(q.y) }; }
+  const f = screen.getPrimaryDisplay().scaleFactor;
+  return { x: Math.round(p.x * f), y: Math.round(p.y * f) };
 }
-// Mouse coordinates -> overlay window coordinates
+// Mouse coordinates -> overlay window coordinates (the overlay covers the Live monitor)
 function mouseToOverlay(x, y) {
-  const f = process.platform === 'darwin' ? 1 : screen.getPrimaryDisplay().scaleFactor;
-  return { x: Math.round(x / f), y: Math.round(y / f) };
+  const d = liveDisplay();
+  let dip;
+  if (process.platform === 'darwin') dip = { x, y };
+  else if (process.platform === 'win32' && typeof screen.screenToDipPoint === 'function') dip = screen.screenToDipPoint({ x, y });
+  else { const f = screen.getPrimaryDisplay().scaleFactor; dip = { x: x / f, y: y / f }; }
+  return { x: Math.round(dip.x - d.bounds.x), y: Math.round(dip.y - d.bounds.y) };
+}
+// Put the overlay over a monitor (Live control can run on any of them)
+function overlayOnDisplay(d) {
+  if (!overlayWin || overlayWin.isDestroyed() || !d) return;
+  const b = overlayWin.getBounds();
+  if (b.x !== d.bounds.x || b.y !== d.bounds.y || b.width !== d.bounds.width || b.height !== d.bounds.height) overlayWin.setBounds(d.bounds);
 }
 
 // Live hotkey: open the Live bar and listen. Pressed again: stop the task, or close the bar.
@@ -1103,12 +1134,181 @@ function onLiveHotkey() {
   send('live:hotkey', {});
 }
 
+// ----- Replays: Live tasks saved to run again without AI -----
+let replaysStore = null;
+const replays = () => replaysStore || (replaysStore = new Replays({ file: path.join(USER_DIR, 'replays.json') }));
+/** 12x12 grayscale fingerprint of the 48x48 area around a spot in a screenshot. */
+function patchAt(shot, x, y) {
+  const img = nativeImage.createFromPath(shot.file);
+  const { width, height } = img.getSize();
+  const size = Math.min(48, width, height);
+  const cx = Math.max(0, Math.min(width - size, Math.round(x) - size / 2));
+  const cy = Math.max(0, Math.min(height - size, Math.round(y) - size / 2));
+  const bmp = img.crop({ x: cx, y: cy, width: size, height: size }).resize({ width: 12, height: 12, quality: 'good' }).toBitmap();
+  const out = [];
+  for (let i = 0; i + 3 < bmp.length && out.length < 144; i += 4) out.push(Math.round(0.114 * bmp[i] + 0.587 * bmp[i + 1] + 0.299 * bmp[i + 2]));
+  return out;
+}
+
+// ----- Self-test (Settings → General) -----
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+function claudeVersionCheck() {
+  return new Promise((resolve, reject) => {
+    const p = resolveClaudePath(settings.claudePath);
+    const child = require('child_process').spawn(p.includes(' ') ? `"${p}"` : p, ['--version'], { shell: process.platform === 'win32', windowsHide: true });
+    let out = '';
+    const t = setTimeout(() => { try { child.kill(); } catch { /* gone */ } reject(new Error('Claude Code didn\'t answer in 20 seconds.')); }, 20000);
+    child.stdout.on('data', (d) => { out += d; });
+    child.on('error', () => { clearTimeout(t); reject(new Error('Claude Code isn\'t installed (or Violet can\'t find it).')); });
+    child.on('close', (code) => { clearTimeout(t); const m = /\d+\.\d+\.\d+/.exec(out); if (code === 0 && m) resolve(m[0]); else reject(new Error('Claude Code is installed but didn\'t report a version.')); });
+  });
+}
+function pixelAt(file, x, y) {
+  const img = nativeImage.createFromPath(file);
+  const { width, height } = img.getSize();
+  const bmp = img.toBitmap(); // BGRA
+  const px = Math.max(0, Math.min(width - 1, Math.round(x))), py = Math.max(0, Math.min(height - 1, Math.round(y)));
+  const i = (py * width + px) * 4;
+  return { r: bmp[i + 2], g: bmp[i + 1], b: bmp[i] };
+}
+async function exclusionCheck() {
+  if (process.platform === 'linux') return { overlay: null, bar: null };
+  const d = screen.getPrimaryDisplay(), b = d.bounds;
+  const hadBar = barOpen();
+  overlay.show(); overlayOnDisplay(d); overlay.run('window.testPattern && window.testPattern(true)');
+  let barRect = null;
+  if (!hadBar) {
+    if (!barWin || barWin.isDestroyed()) createLiveBar();
+    liveDisp = d;
+    barWin.setBounds(barBounds(96));
+    barWin.showInactive();
+  }
+  await wait(300);
+  if (barWin && !barWin.isDestroyed()) {
+    barWin.webContents.send('bar:state', { ...barState, status: 'Self-test', colors: { bg: '#00ff00', text: '#00ff00' } });
+    barRect = barWin.getBounds();
+  }
+  await wait(500);
+  let res = { overlay: null, bar: null };
+  try {
+    const shot = await captureScreen(SCREENS_DIR, 'selftest-hidden', [win]); // overlay + bar left visible on purpose
+    const k = shot.width / b.width;
+    const sq = pixelAt(shot.file, 160 * k, 160 * k);
+    res.overlay = !(sq.r > 190 && sq.g < 90 && sq.b > 190);
+    if (barRect && barRect.x >= b.x && barRect.x < b.x + b.width) {
+      const bp = pixelAt(shot.file, (barRect.x - b.x + barRect.width / 2) * k, (barRect.y - b.y + 20) * k);
+      res.bar = !(bp.g > 180 && bp.r < 110 && bp.b < 110);
+    }
+    try { require('fs').unlinkSync(shot.file); } catch { /* fine */ }
+  } finally {
+    overlay.run('window.testPattern && window.testPattern(false)');
+    if (!anyControl() && !liveDrawings) overlay.hide();
+    if (!hadBar && barWin && !barWin.isDestroyed()) barWin.hide();
+    pushBar();
+  }
+  return res;
+}
+async function clickCalibration() {
+  const d = screen.getPrimaryDisplay(), b = d.bounds;
+  const targets = [[0.18, 0.22], [0.82, 0.22], [0.5, 0.5], [0.18, 0.8], [0.82, 0.8]].map(([fx, fy]) => ({ x: Math.round(b.width * fx), y: Math.round(b.height * fy) }));
+  const cw = new BrowserWindow({
+    ...b, frame: false, skipTaskbar: true, resizable: false, acceptFirstMouse: true, backgroundColor: '#120c1e', show: false,
+    webPreferences: { preload: path.join(__dirname, 'calibrate-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  cw.setAlwaysOnTop(true, 'screen-saver');
+  const hits = [];
+  const onClick = (e, p) => { if (e.sender === cw.webContents) hits.push(p); };
+  ipcMain.on('cal:click', onClick);
+  const start = cursorMouse();
+  const points = [];
+  try {
+    await cw.loadFile(path.join(__dirname, 'src', 'calibrate.html'), { query: { t: JSON.stringify(targets) } });
+    cw.setBounds(b);
+    cw.show();
+    await wait(700);
+    const shot = await captureScreen(SCREENS_DIR, 'selftest-clicks', [win, overlayWin]);
+    await input.start();
+    const noCal = { ...settings }; delete noCal.clickCal; // measure the raw mapping
+    for (const t of targets) {
+      const before = hits.length;
+      // Same math Control mode uses: screenshot pixel -> mouse position
+      const sx = t.x * (shot.width / b.width), sy = t.y * (shot.height / b.height);
+      await input.click(Math.round(shot.offsetX + sx * shot.scaleX), Math.round(shot.offsetY + sy * shot.scaleY), 'left', 1);
+      const t0 = Date.now();
+      while (hits.length === before && Date.now() - t0 < 1500) await wait(30);
+      if (hits.length > before) { const h = hits[hits.length - 1]; points.push({ ex: t.x, ey: t.y, ax: h.x - b.x, ay: h.y - b.y }); }
+      await wait(200);
+    }
+    try { require('fs').unlinkSync(shot.file); } catch { /* fine */ }
+    await wait(400);
+  } finally {
+    ipcMain.removeListener('cal:click', onClick);
+    if (!cw.isDestroyed()) cw.destroy();
+    try { await input.move(start.x, start.y); } catch { /* fine */ }
+  }
+  return { points, perPoint: process.platform === 'darwin' ? 1 : d.scaleFactor };
+}
+async function speedCheck() {
+  if (settings.brain === 'local') throw new Error('Live control\'s fast engine needs Claude (Brain is set to local).');
+  const sess = new LiveSession({ cwd: WORKSPACE_DIR, getSettings: () => settings, guardFile: bridge.guardFile });
+  const t0 = Date.now();
+  let first = 0;
+  try {
+    sess.start(exp().liveSpeed !== 'normal' ? 'haiku' : (settings.normalModel || ''));
+    const shot = await captureScreen(SCREENS_DIR, 'selftest-speed', [win], { maxWidth: 640, quality: 50 });
+    const img = require('fs').readFileSync(shot.file).toString('base64');
+    try { require('fs').unlinkSync(shot.file); } catch { /* fine */ }
+    const res = await Promise.race([
+      sess.turn({ text: 'Speed test. Reply with exactly: {"status":"done","thought":"ok","actions":[],"message":"ok"}', imageB64: img, onText: () => { if (!first) first = Date.now() - t0; } }),
+      wait(90000).then(() => ({ error: 'No answer in 90 seconds.' }))
+    ]);
+    if (res.error && !res.text) throw new Error(res.error);
+    return { firstMs: first || Date.now() - t0, totalMs: Date.now() - t0 };
+  } finally { sess.close(); }
+}
+async function localCheck() {
+  if (settings.brain === 'claude' || !settings.localUrl) return null;
+  const url = localModelMod.cleanUrl(settings.localUrl);
+  const kind = localModelMod.apiKind(url);
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 4000);
+  try {
+    const r = await fetch(`${url}${kind === 'ollama' ? '/api/tags' : '/v1/models'}`, { signal: ctl.signal });
+    const j = await r.json();
+    return { ok: r.ok, url, models: (j.models || j.data || []).length };
+  } catch { return { ok: false, url, models: 0 }; } finally { clearTimeout(t); }
+}
+let selfTestRunning = false;
+async function runSelfTest(opts = {}) {
+  if (selfTestRunning) throw new Error('The self-test is already running.');
+  if (isBusy()) throw new Error('Violet is busy. Try again when it\'s done.');
+  selfTestRunning = true;
+  const meta = { version: app.getVersion(), os: `${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux'} ${require('os').release()}`, brain: settings.brain || 'claude' };
+  const test = new SelfTest({
+    claudeVersion: claudeVersionCheck,
+    hotkeys: async () => [['Show/hide', settings.hotkey, 'main'], ['Voice', settings.voiceHotkey, 'voice'], ['Quick Ask', settings.quickAskHotkey, 'quick'], ...(liveReady() ? [['Live control', exp().liveHotkey, 'live']] : [])]
+      .filter(([, a]) => a).map(([name, accel, slot]) => ({ name, accel, ok: shortcutSlots[slot] === accel && globalShortcut.isRegistered(accel) })),
+    capture: async () => { const sh = await captureScreen(SCREENS_DIR, 'selftest', [win]); try { require('fs').unlinkSync(sh.file); } catch { /* fine */ } return { width: sh.width, height: sh.height, displays: screen.getAllDisplays().length }; },
+    exclusion: exclusionCheck,
+    calibrate: async () => { win.hide(); try { return await clickCalibration(); } finally { showWindow(); } },
+    applyCalibration: async (cal) => { if (cal) settings.clickCal = cal; else delete settings.clickCal; saveSettings(); },
+    speed: speedCheck,
+    local: localCheck
+  });
+  try {
+    const results = await test.run(opts, (item) => send('selftest:progress', item));
+    const report = SelfTest.report(results, meta);
+    settings.lastSelfTest = { at: Date.now(), ok: results.filter(r => r.status === 'ok').length, warn: results.filter(r => r.status === 'warn').length, fail: results.filter(r => r.status === 'fail').length };
+    saveSettings();
+    return { results, report, clickCal: settings.clickCal || null };
+  } finally { selfTestRunning = false; }
+}
+
 // ----- Live bar: small floating bar at the top of the screen -----
 let barWin = null;
-const barState = { status: '', message: '', question: '', asking: false, running: false, drawings: 0, mic: false, hadTask: false };
+const barState = { status: '', message: '', question: '', asking: false, running: false, drawings: 0, mic: false, hadTask: false, canSave: false };
 const barOpen = () => !!(barWin && !barWin.isDestroyed() && barWin.isVisible());
 function barBounds(h) {
-  const wa = screen.getPrimaryDisplay().workArea;
+  const wa = liveDisplay().workArea;
   const w = Math.min(480, wa.width - 32);
   const pos = exp().liveBarPos;
   const x = pos === 'left' ? wa.x + 16 : pos === 'right' ? wa.x + wa.width - w - 16 : Math.round(wa.x + (wa.width - w) / 2);
@@ -1130,7 +1330,7 @@ function createLiveBar() {
   // Dragged: snap to the nearest top spot (left, center, right) and remember it
   barWin.on('moved', () => {
     if (!barWin || barWin.isDestroyed()) return;
-    const b = barWin.getBounds(), wa = screen.getPrimaryDisplay().workArea;
+    const b = barWin.getBounds(), wa = liveDisplay().workArea;
     const mid = b.x + b.width / 2 - wa.x;
     const pos = mid < wa.width / 3 ? 'left' : mid > (wa.width * 2) / 3 ? 'right' : 'center';
     settings.experimental = { ...exp(), liveBarPos: pos };
@@ -1146,6 +1346,8 @@ function pushBar(patch = {}) {
   barWin.webContents.send('bar:state', { ...barState, running: !!(liveAgent && liveAgent.running), colors: { bg: e.liveBarBg, text: e.liveBarText } });
 }
 function openLiveBar() {
+  if (!barOpen()) pickLiveDisplay(); // follow the monitor your mouse is on
+  overlayOnDisplay(liveDisplay());
   if (!barWin || barWin.isDestroyed()) createLiveBar();
   barWin.setBounds(barBounds(barWin.getBounds().height));
   if (!barWin.isVisible()) barWin.showInactive(); // don't take focus from the app you're in
@@ -1163,6 +1365,7 @@ function closeLiveBar() {
 }
 // Live control events -> chat + Live bar
 function liveEmit(e) {
+  if (e.type === 'recorded') { if (exp().replayOffer) pushBar({ canSave: true }); return; }
   if (e.type === 'question') {
     pushBar({ asking: true, question: e.text, status: 'Question for you' });
     emitChat({ type: 'delta', text: `${e.text}\n\n` });
@@ -1814,6 +2017,19 @@ function askWithWeb(prompt, label) {
   return job;
 }
 /** "Ask Violet over the mesh": short answer, web search allowed, same queue as routines */
+// Year in review: write a short recap from the totals (background engine, no tools)
+function askForStory(prompt) {
+  const job = routineQueue.then(async () => {
+    if (!routineBridge) { routineBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-routines.json'), role: 'background', onRoute: routeStat }); routineBridge.guardFile = bridge.guardFile; }
+    routineBridge.sessionId = null;
+    const res = await routineBridge.run({ input: prompt, model: settings.normalModel, allowedTools: [], addDirs: [], onStatus: () => {} }).catch((err) => ({ text: '', error: err.message }));
+    if (!res.text) throw new Error(res.error || 'No answer.');
+    return stripTags(res.text).trim();
+  });
+  routineQueue = job.catch(() => {});
+  return job;
+}
+
 function askFromMesh(question, who) {
   const job = routineQueue.then(async () => {
     if (!routineBridge) { routineBridge = new EngineBridge({ cwd: WORKSPACE_DIR, getSettings: () => settings, ClaudeBridge, historyFile: path.join(USER_DIR, 'local-routines.json'), role: 'background', onRoute: routeStat }); routineBridge.guardFile = bridge.guardFile; }
@@ -2202,12 +2418,21 @@ function setupIpc() {
     win.hide();
     openLiveBar();
     const followUp = barState.hadTask;
-    pushBar({ hadTask: true, running: true, message: '', question: '', asking: false, status: 'Looking…' });
+    // "replay <name>": run a saved replay (no AI) instead
+    const rName = replayName(text);
+    const rec = rName ? replays().find(rName) : null;
+    if (rName && !rec) {
+      const names = replays().list().map(r => r.name).slice(0, 6);
+      showWindow();
+      return { ok: false, error: `No replay called "${rName}".${names.length ? ` Saved ones: ${names.join(', ')}.` : ' Save one from the Live bar after a task finishes.'}` };
+    }
+    pushBar({ hadTask: true, running: true, message: '', question: '', asking: false, canSave: false, status: rec ? `Replaying "${rec.name}"…` : 'Looking…' });
     chats.addUser(text.trim().slice(0, 2000), { kind: 'control', live: true });
     useChatSession();
     if (liveAgent.session) liveAgent.session.guardFile = bridge.guardFile;
-    liveAgent.run(text.trim().slice(0, 2000), { followUp }).then(() => {
+    liveAgent.run(text.trim().slice(0, 2000), { followUp: followUp && !rec, replay: rec || undefined }).then(() => {
       liveListening = false;
+      if (rec) replays().noteRun(rec.id, liveAgent.replayResult || 'ok');
       chats.setSession(bridge.sessionId); send('chats:changed'); send('live:ended');
       // The Live bar stays open for follow-ups (like Skydive); the main window only comes back if it was closed.
       pushBar({ running: false, asking: false, status: barState.message ? 'Done. Say or type what\'s next.' : 'Ready' });
@@ -2219,6 +2444,13 @@ function setupIpc() {
   ipcMain.handle('live:stop', () => { if (liveAgent) liveAgent.stop(); return { ok: true }; });
   ipcMain.handle('live:status', () => ({ ready: liveReady(), running: !!(liveAgent && liveAgent.running), hotkey: exp().liveHotkey }));
   ipcMain.handle('live:clear', () => { overlay.clearDrawings(); return { ok: true }; });
+  // ----- Self-test -----
+  ipcMain.handle('selftest:run', async (_e, opts = {}) => {
+    try { return { ok: true, ...(await runSelfTest({ clicks: opts.clicks !== false, speed: !!opts.speed, mic: opts.mic && typeof opts.mic === 'object' ? { status: ['ok', 'warn', 'fail', 'skip'].includes(opts.mic.status) ? opts.mic.status : 'warn', detail: String(opts.mic.detail || '').slice(0, 200), fix: opts.mic.fix ? String(opts.mic.fix).slice(0, 200) : undefined } : undefined })) }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+  ipcMain.handle('selftest:undo-cal', () => { delete settings.clickCal; saveSettings(); return { ok: true }; });
+  ipcMain.handle('selftest:report', (_e, text) => { clipboard.writeText(String(text || '').slice(0, 20000)); return { ok: true }; });
   // ----- Live bar -----
   const fromBar = (e) => !!(barWin && !barWin.isDestroyed() && e.sender === barWin.webContents);
   ipcMain.handle('bar:send', (e, text) => {
@@ -2235,6 +2467,27 @@ function setupIpc() {
   ipcMain.handle('bar:mic', (e, on) => { if (fromBar(e)) send('live:mic', { on: !!on }); return { ok: true }; });
   ipcMain.handle('bar:clear', (e) => { if (fromBar(e)) overlay.clearDrawings(); return { ok: true }; });
   ipcMain.handle('bar:close', (e) => { if (fromBar(e)) closeLiveBar(); return { ok: true }; });
+  ipcMain.handle('bar:save-replay', (e) => {
+    if (!fromBar(e) || !liveAgent.lastRecording) return { ok: false };
+    try {
+      const r = replays().add(liveAgent.lastRecording);
+      liveAgent.lastRecording = null;
+      pushBar({ canSave: false, status: 'Saved as a replay', message: `Saved as "${r.name}". Say or type "replay ${r.name}" to run it again without AI. Rename it in Settings → Experimental.` });
+      return { ok: true, name: r.name };
+    } catch (err) { pushBar({ canSave: false, message: err.message }); return { ok: false, error: err.message }; }
+  });
+  // ----- Replays (Settings → Experimental) -----
+  ipcMain.handle('replays:list', () => ({ ok: true, items: replays().list(), offer: exp().replayOffer }));
+  ipcMain.handle('replays:run', (_e, id) => {
+    const r = replays().get(String(id));
+    if (!r) return { ok: false, error: 'That replay is gone.' };
+    if (!liveReady()) return { ok: false, error: 'Turn on Live control first (Settings → Experimental).' };
+    if (isBusy()) return { ok: false, error: 'Violet is busy.' };
+    send('live:typed', { text: `Replay: ${r.name}` });
+    return { ok: true };
+  });
+  ipcMain.handle('replays:remove', (_e, id) => { replays().remove(String(id)); return { ok: true, items: replays().list() }; });
+  ipcMain.handle('replays:rename', (_e, id, name) => ({ ok: replays().rename(String(id), name), items: replays().list() }));
   ipcMain.on('bar:size', (e, h) => {
     if (!fromBar(e)) return;
     const b = barWin.getBounds();
@@ -2357,6 +2610,8 @@ function setupIpc() {
       if (typeof x.liveInstructions === 'string') e.liveInstructions = x.liveInstructions.slice(0, 2000);
       for (const k of ['liveBarBg', 'liveBarText']) if (typeof x[k] === 'string') e[k] = /^#[0-9a-f]{6}$/i.test(x[k]) ? x[k] : '';
       if (['center', 'left', 'right'].includes(x.liveBarPos)) e.liveBarPos = x.liveBarPos;
+      if (['mouse', 'main'].includes(x.liveScreen)) e.liveScreen = x.liveScreen;
+      if ('replayOffer' in x) e.replayOffer = !!x.replayOffer;
       settings.experimental = e;
       if (!registerLiveHotkey()) {
         // Taken by another app: keep the old key
@@ -2628,6 +2883,8 @@ if (!app.requestSingleInstanceLock()) {
       setEscGuard,
       getCursor: () => { try { return cursorMouse(); } catch { return null; } },
       toOverlay: mouseToOverlay,
+      getDisplay: () => liveDisplay(),
+      patchAt,
       getLive: () => { const e = exp(); return { speed: e.liveSpeed, holdSec: e.liveHoldSec, takeover: e.liveTakeover, actionSpeed: e.liveActionSpeed, instructions: e.liveInstructions }; },
       // Typing into the Live bar takes keyboard focus; give it back before Violet types
       beforeKeys: async () => { if (barWin && !barWin.isDestroyed() && barWin.isFocused()) { barWin.blur(); await new Promise(r => setTimeout(r, 150)); } },
@@ -2819,6 +3076,8 @@ if (!app.requestSingleInstanceLock()) {
       },
       clipboard, docker, transfer: () => transfer, fleet, reminders: () => reminders, widgets: () => widgets, printerStatus, stats: statsMod,
       runAI: askFromMesh,
+      storyAI: askForStory,
+      replaysList: () => replays().list(),
       webAI: askWithWeb,
       missionAI: runMissionAI,
       keepAwake: (on) => {

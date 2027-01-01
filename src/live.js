@@ -24,7 +24,8 @@
   async function load() {
     const s = await V.settings.get();
     E = Object.assign({ liveControl: false, liveAck: false, liveHotkey: 'Control+Alt+Space', liveSpeed: 'fast', liveHoldSec: 4, liveTakeover: true,
-      liveActionSpeed: 'balanced', liveInstructions: '', liveBarBg: '', liveBarText: '', liveBarPos: 'center' }, s.experimental || {});
+      liveActionSpeed: 'balanced', liveInstructions: '', liveBarBg: '', liveBarText: '', liveBarPos: 'center', liveScreen: 'mouse', replayOffer: true }, s.experimental || {});
+    loadReplays().catch(() => {});
     paint();
   }
   function paint() {
@@ -44,6 +45,8 @@
     $('exp-bg').value = E.liveBarBg || '#150f24';
     $('exp-fg').value = E.liveBarText || '#f3eefe';
     $('exp-pos').value = E.liveBarPos || 'center';
+    $('exp-screen').value = E.liveScreen || 'mouse';
+    $('exp-offer').checked = E.replayOffer !== false;
   }
   async function save(patch) {
     const body = { experimental: patch };
@@ -69,6 +72,8 @@
     $('exp-fg').addEventListener('change', (e) => save({ liveBarText: e.target.value }));
     $('exp-colors-reset').addEventListener('click', () => save({ liveBarBg: '', liveBarText: '' }));
     $('exp-pos').addEventListener('change', (e) => save({ liveBarPos: e.target.value }));
+    $('exp-screen').addEventListener('change', (e) => save({ liveScreen: e.target.value }));
+    $('exp-offer').addEventListener('change', (e) => save({ replayOffer: e.target.checked }));
     $('exp-try').addEventListener('submit', async (e) => {
       e.preventDefault();
       const text = $('exp-try-text').value.trim();
@@ -106,6 +111,36 @@
     document.querySelectorAll('.tab[data-tab="experimental"]').forEach(t => t.addEventListener('click', () => load().catch(() => {})));
     load().catch(() => {});
   }
+
+  // ================= Replays list =================
+  const ago = (t) => { if (!t) return 'never'; const s = (Date.now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; };
+  function paintReplays(items) {
+    const box = $('rp-list');
+    if (!box) return;
+    box.textContent = '';
+    if (!items.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'No replays yet. Finish a Live control task, then press "Save as replay" in the bar.'; box.append(p); return; }
+    for (const r of items) {
+      const row = document.createElement('div'); row.className = 'rp-row';
+      const info = document.createElement('div'); info.className = 'rp-info';
+      const name = document.createElement('b'); name.textContent = r.name;
+      const meta = document.createElement('span'); meta.className = 'hint';
+      meta.textContent = `${r.steps} step${r.steps === 1 ? '' : 's'} · ran ${r.runs}× · last ${ago(r.lastRun)}${r.lastResult && r.lastResult !== 'ok' ? ` (${r.lastResult})` : ''}`;
+      info.append(name, meta);
+      const mk = (label, cls, fn) => { const b = document.createElement('button'); b.className = `btn small ${cls}`; b.textContent = label; b.addEventListener('click', fn); return b; };
+      row.append(info,
+        mk('Run', '', async () => { const res = await V.replays.run(r.id); if (!res.ok) say(res.error || 'Could not run it.'); }),
+        mk('Rename', 'ghost', () => {
+          const input = document.createElement('input'); input.className = 'rp-rename'; input.value = r.name; input.maxLength = 48;
+          name.replaceWith(input); input.focus(); input.select();
+          const done = async (keep) => { if (keep && input.value.trim() && input.value.trim() !== r.name) { const res = await V.replays.rename(r.id, input.value.trim()); paintReplays(res.items || []); } else paintReplays(items); };
+          input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); });
+          input.addEventListener('blur', () => done(true));
+        }),
+        mk('Delete', 'ghost', async () => { const res = await V.replays.remove(r.id); paintReplays(res.items || []); }));
+      box.append(row);
+    }
+  }
+  async function loadReplays() { if (!V.replays || !$('rp-list')) return; const res = await V.replays.list(); if (res && res.ok) paintReplays(res.items); }
 
   // ================= Voice: talk while it works =================
   const L = { on: false, started: false, starting: false, queue: [], working: false, off: null, quietTimer: null, pending: [] };
@@ -199,6 +234,6 @@
   if (V.live.onTyped) V.live.onTyped((text) => { if (text) startTask(text).then((res) => { if (res && !res.ok) say(res.error || 'Could not start live control.', 5000); }); });
   if (V.live.onMic) V.live.onMic((on) => { if (on) startListening(); else stopListening(); });
 
-  window.VioletLive = { startListening, stopListening, handlePhrase, state: L, STOP_RE, CLEAR_RE };
+  window.VioletLive = { paintReplays, loadReplays, startListening, stopListening, handlePhrase, state: L, STOP_RE, CLEAR_RE };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupSettings); else setupSettings();
 })();

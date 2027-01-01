@@ -16,6 +16,7 @@
     $('msg').textContent = msg || '';
     $('stop').hidden = !s.running;
     $('clear').hidden = !s.drawings;
+    $('save').hidden = !s.canSave || !!s.running;
     $('mic').classList.toggle('on', !!s.mic);
     $('mic').setAttribute('aria-pressed', s.mic ? 'true' : 'false');
     $('input').placeholder = s.asking ? 'Type your answer…' : s.running ? 'Type to steer it ("no, the other one")' : 'Type what to do, or press Ctrl+D to talk';
@@ -36,6 +37,7 @@
   });
   $('stop').addEventListener('click', () => B.stop());
   $('clear').addEventListener('click', () => B.clear());
+  $('save').addEventListener('click', () => B.saveReplay());
   $('close').addEventListener('click', () => B.close());
   $('mic').addEventListener('click', () => B.mic(!S.mic));
   document.addEventListener('keydown', (e) => {

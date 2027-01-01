@@ -19,6 +19,20 @@ contextBridge.exposeInMainWorld('violet', {
     reset: () => ipcRenderer.invoke('chat:new'),
     onEvent: (cb) => listen('chat:event', cb)
   },
+  // Self-test (Settings → General)
+  selftest: {
+    run: (opts) => ipcRenderer.invoke('selftest:run', opts || {}),
+    undoCal: () => ipcRenderer.invoke('selftest:undo-cal'),
+    copy: (text) => ipcRenderer.invoke('selftest:report', text),
+    onProgress: (fn) => ipcRenderer.on('selftest:progress', (_e, d) => fn(d || {}))
+  },
+  // Replays: Live tasks saved to run again without AI
+  replays: {
+    list: () => ipcRenderer.invoke('replays:list'),
+    run: (id) => ipcRenderer.invoke('replays:run', id),
+    remove: (id) => ipcRenderer.invoke('replays:remove', id),
+    rename: (id, name) => ipcRenderer.invoke('replays:rename', id, name)
+  },
   // Experimental live control (Skydive-style)
   live: {
     start: (text) => ipcRenderer.invoke('live:start', { text }),
