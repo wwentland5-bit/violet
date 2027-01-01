@@ -8,11 +8,15 @@ window.setHint = (key, text) => {
 
 // ----- Live control (experimental) -----
 // "live" / "listening" / "" changes the glow.
+// "drawings" = task is over but drawings stay up (no glow, no pill).
 window.setMode = (mode) => {
   document.body.classList.toggle('live', mode === 'live' || mode === 'listening');
   document.body.classList.toggle('listening', mode === 'listening');
-  if (!mode) { document.getElementById('points').textContent = ''; window.setHold('', 0); }
+  document.body.classList.toggle('drawonly', mode === 'drawings');
+  if (!mode || mode === 'drawings') { document.getElementById('points').textContent = ''; window.setHold('', 0); }
 };
+// The Live bar shows the status itself, so the pill hides while it's open.
+window.setBar = (on) => { document.body.classList.toggle('bar', !!on); };
 // Countdown before sending/deleting. n = seconds left, 0 hides it.
 window.setHold = (text, n) => {
   const box = document.getElementById('hold');
@@ -39,3 +43,39 @@ window.addPoint = (x, y, label) => {
   }
   setTimeout(() => { ring.remove(); if (tag) tag.remove(); }, 6000);
 };
+
+// ----- Drawings: stay until cleared -----
+const SVGNS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
+function drawLabel(x, y, text, cls) {
+  if (!text) return;
+  const tag = document.createElement('div');
+  tag.className = cls || 'draw-label';
+  tag.textContent = text;
+  tag.style.left = `${x}px`; tag.style.top = `${y}px`;
+  document.getElementById('draw').appendChild(tag);
+}
+function trim() { const svg = document.getElementById('draw-svg'); while (svg.children.length > 30) svg.children[1].remove(); }
+// Circle (ellipse) around a box: x, y = top-left, w, h = size
+window.addCircle = (x, y, w, h, label) => {
+  const pad = 8;
+  document.getElementById('draw-svg').appendChild(svgEl('ellipse', { cx: x + w / 2, cy: y + h / 2, rx: w / 2 + pad, ry: h / 2 + pad, class: 'draw-shape' }));
+  drawLabel(x + w / 2, y + h + pad + 6, label);
+  trim();
+};
+window.addArrow = (x1, y1, x2, y2, label) => {
+  document.getElementById('draw-svg').appendChild(svgEl('line', { x1, y1, x2, y2, class: 'draw-shape', 'marker-end': 'url(#head)' }));
+  // Label sits just behind the tail, pointing the same way, so it never covers the line
+  const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+  drawLabel(x1 - ((x2 - x1) / len) * 30, y1 - ((y2 - y1) / len) * 30 - 14, label);
+  trim();
+};
+// A written note on screen (Violet's answer, right where you're looking)
+window.addNote = (x, y, text) => { drawLabel(x, y, text, 'draw-note'); };
+window.clearDrawings = () => {
+  const svg = document.getElementById('draw-svg');
+  while (svg.children.length > 1) svg.lastChild.remove();
+  document.getElementById('draw').textContent = '';
+  document.getElementById('points').textContent = '';
+};
+window.drawingCount = () => document.getElementById('draw-svg').children.length - 1 + document.getElementById('draw').querySelectorAll('.draw-note').length;

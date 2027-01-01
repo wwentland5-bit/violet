@@ -17,12 +17,14 @@
   const note = (msg) => { const n = $('exp-note'); if (!n) return; n.textContent = msg || ''; n.hidden = !msg; };
   const say = (msg, ms) => { if (typeof toast === 'function') toast(msg, ms || 3500); else note(msg); };
   const STOP_RE = /^\s*(?:ok(?:ay)?[\s,]*)?(?:stop|cancel|never ?mind|nevermind|abort|quit|that'?s enough)[\s.!]*$/i;
+  const CLEAR_RE = /^\s*(?:ok(?:ay)?[\s,]*)?(?:clear|erase|remove|get rid of)(?: (?:the|those|that|all))?(?: (?:drawings?|circles?|arrows?|notes?|annotations?|marks?))?[\s.!]*$/i;
 
   // ================= Settings → Experimental =================
   let E = {};
   async function load() {
     const s = await V.settings.get();
-    E = Object.assign({ liveControl: false, liveAck: false, liveHotkey: 'Control+Alt+Space', liveSpeed: 'fast', liveHoldSec: 4, liveTakeover: true }, s.experimental || {});
+    E = Object.assign({ liveControl: false, liveAck: false, liveHotkey: 'Control+Alt+Space', liveSpeed: 'fast', liveHoldSec: 4, liveTakeover: true,
+      liveActionSpeed: 'balanced', liveInstructions: '', liveBarBg: '', liveBarText: '', liveBarPos: 'center' }, s.experimental || {});
     paint();
   }
   function paint() {
@@ -37,6 +39,11 @@
     if (![...$('exp-hold').options].some(o => o.value === hold)) $('exp-hold').append(new Option(`${hold} seconds`, hold));
     $('exp-hold').value = hold;
     $('exp-takeover').checked = E.liveTakeover !== false;
+    $('exp-action').value = E.liveActionSpeed || 'balanced';
+    if (document.activeElement !== $('exp-instr')) $('exp-instr').value = E.liveInstructions || '';
+    $('exp-bg').value = E.liveBarBg || '#150f24';
+    $('exp-fg').value = E.liveBarText || '#f3eefe';
+    $('exp-pos').value = E.liveBarPos || 'center';
   }
   async function save(patch) {
     const body = { experimental: patch };
@@ -56,6 +63,12 @@
     $('exp-speed').addEventListener('change', (e) => save({ liveSpeed: e.target.value }));
     $('exp-hold').addEventListener('change', (e) => save({ liveHoldSec: Number(e.target.value) }));
     $('exp-takeover').addEventListener('change', (e) => save({ liveTakeover: e.target.checked }));
+    $('exp-action').addEventListener('change', (e) => save({ liveActionSpeed: e.target.value }));
+    $('exp-instr').addEventListener('change', (e) => save({ liveInstructions: e.target.value }).then(() => say('Live control instructions saved')));
+    $('exp-bg').addEventListener('change', (e) => save({ liveBarBg: e.target.value }));
+    $('exp-fg').addEventListener('change', (e) => save({ liveBarText: e.target.value }));
+    $('exp-colors-reset').addEventListener('click', () => save({ liveBarBg: '', liveBarText: '' }));
+    $('exp-pos').addEventListener('change', (e) => save({ liveBarPos: e.target.value }));
     $('exp-try').addEventListener('submit', async (e) => {
       e.preventDefault();
       const text = $('exp-try-text').value.trim();
@@ -106,6 +119,7 @@
     text = String(text || '').trim();
     if (!text || /^\[.*\]$/.test(text)) return; // [BLANK_AUDIO], (music) and the like
     if (STOP_RE.test(text)) { await V.live.stop(); stopListening(); return; }
+    if (CLEAR_RE.test(text) && !L.started) { await V.live.clear(); return; }
     if (!L.started && !L.starting) {
       L.starting = true;
       clearTimeout(L.quietTimer);
@@ -162,7 +176,7 @@
       }
     });
     // Nothing said in 8 seconds: give up quietly.
-    L.quietTimer = setTimeout(() => { if (L.on && !L.started && !L.starting && !L.queue.length && !L.working) { say('Didn\'t hear anything, so Live control stayed off.'); stopListening(); } }, 8000);
+    L.quietTimer = setTimeout(() => { if (L.on && !L.started && !L.starting && !L.queue.length && !L.working) stopListening(); }, 12000); // mic goes quiet; type in the Live bar or tap the mic
   }
 
   function stopListening() {
@@ -181,8 +195,10 @@
     if (L.on) { stopListening(); return; }
     startListening();
   });
-  V.live.onEnded(() => { stopListening(); L.started = false; });
+  V.live.onEnded(() => { stopListening(); L.started = false; }); // mic turns off after each task; tap it or press Ctrl+D to talk again
+  if (V.live.onTyped) V.live.onTyped((text) => { if (text) startTask(text).then((res) => { if (res && !res.ok) say(res.error || 'Could not start live control.', 5000); }); });
+  if (V.live.onMic) V.live.onMic((on) => { if (on) startListening(); else stopListening(); });
 
-  window.VioletLive = { startListening, stopListening, handlePhrase, state: L, STOP_RE };
+  window.VioletLive = { startListening, stopListening, handlePhrase, state: L, STOP_RE, CLEAR_RE };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupSettings); else setupSettings();
 })();

@@ -1,0 +1,39 @@
+/* Floating Live bar: a narrow bar at the top of the screen, Violet-styled. */
+:root { --bar-bg: #150f24; --bar-text: #f3eefe; --accent: #a78bfa; --accent-2: #f0abfc; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; overflow: hidden; font: 13px/1.4 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--bar-text); }
+.bar {
+  margin: 6px; padding: 8px 10px 8px 12px; border-radius: 16px;
+  background: color-mix(in srgb, var(--bar-bg) 94%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  -webkit-app-region: drag; /* drag it to a top corner */
+}
+.row { display: flex; align-items: center; gap: 8px; }
+.orb { width: 12px; height: 12px; border-radius: 50%; flex: none; background: radial-gradient(circle at 35% 30%, #fff, var(--accent) 40%, #5b21b6); }
+body.working .orb { animation: pulse 0.9s ease-in-out infinite; }
+body.listening .orb { background: radial-gradient(circle at 35% 30%, #fff, #7dd3fc 35%, #0369a1); animation: pulse 1.4s ease-in-out infinite; }
+body.asking .orb { background: radial-gradient(circle at 35% 30%, #fff, #fdba74 35%, #c2410c); }
+@keyframes pulse { 50% { transform: scale(1.35); opacity: 0.75; } }
+.status { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button { -webkit-app-region: no-drag; font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+.icon { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; opacity: 0.8; }
+.icon:hover, .icon:focus-visible { opacity: 1; background: rgba(255, 255, 255, 0.08); }
+#mic.on { color: #7dd3fc; opacity: 1; background: rgba(125, 211, 252, 0.14); }
+.text-btn { padding: 3px 10px; border-radius: 8px; font-size: 12px; background: rgba(255, 255, 255, 0.07); }
+.text-btn:hover, .text-btn:focus-visible { background: rgba(255, 255, 255, 0.14); }
+.text-btn.stop { background: rgba(244, 63, 94, 0.22); color: #ffe4e6; }
+.text-btn.stop:hover { background: rgba(244, 63, 94, 0.36); }
+[hidden] { display: none !important; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+.msg { margin: 6px 0 2px 20px; max-height: 96px; overflow-y: auto; -webkit-app-region: no-drag; user-select: text; }
+body.asking .msg { color: #fed7aa; }
+form { margin: 6px 0 0; }
+input {
+  width: 100%; -webkit-app-region: no-drag;
+  padding: 6px 10px; border-radius: 10px; font: inherit; color: var(--bar-text);
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); outline: none;
+}
+input::placeholder { color: color-mix(in srgb, var(--bar-text) 50%, transparent); }
+input:focus { border-color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .orb { animation: none !important; } }

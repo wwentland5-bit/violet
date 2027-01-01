@@ -944,6 +944,7 @@ function buildTrayMenu() {
   const controlling = anyControl();
   return Menu.buildFromTemplate([
     ...(controlling ? [{ label: 'Stop control (Esc)', click: stopControl }, { type: 'separator' }] : []),
+    ...(liveReady() && !controlling ? [{ label: `Live control (${exp().liveHotkey})`, click: () => { openLiveBar(); if (barWin) { barWin.show(); barWin.webContents.send('bar:focus'); } } }] : []),
     ...(browserAgent && browserAgent.running ? [{ label: 'Stop browsing', click: () => browserAgent.stop() }, { type: 'separator' }] : []),
     { label: settings.serverMode ? 'Server mode: on (click to turn off)' : 'Turn on server mode', click: () => { settings.serverMode = !settings.serverMode; saveSettings(); applyServerMode(); send('settings:changed', settings); } },
     ...(screenShare && screenShare.active ? [{ label: 'Disconnect phone (Ctrl+Alt+End)', click: kickPhoneScreen }, { type: 'separator' }] : []),
@@ -1032,13 +1033,35 @@ const overlay = {
     if (overlayWin && !overlayWin.isDestroyed()) {
       overlayWin.webContents.executeJavaScript(`window.setStatus && window.setStatus(${JSON.stringify(String(text))})`).catch(() => {});
     }
+    if (liveAgent && liveAgent.running) pushBar({ status: String(text).slice(0, 120) });
   },
   // Live control extras
   run(js) { if (overlayWin && !overlayWin.isDestroyed()) overlayWin.webContents.executeJavaScript(js).catch(() => {}); },
   mode(m) { this.run(`window.setMode && window.setMode(${JSON.stringify(String(m || ''))})`); },
   hold(text, n) { this.run(`window.setHold && window.setHold(${JSON.stringify(String(text || ''))}, ${Number(n) || 0})`); },
-  point(x, y, label) { this.run(`window.addPoint && window.addPoint(${Number(x) || 0}, ${Number(y) || 0}, ${JSON.stringify(String(label || ''))})`); }
+  point(x, y, label) { this.run(`window.addPoint && window.addPoint(${Number(x) || 0}, ${Number(y) || 0}, ${JSON.stringify(String(label || ''))})`); },
+  // Drawings that stay until cleared: kind = circle | arrow | note
+  draw(kind, nums, text) {
+    const fn = { circle: 'addCircle', arrow: 'addArrow', note: 'addNote' }[kind];
+    if (!fn) return;
+    const args = nums.map(n => Number(n) || 0).concat([String(text || '')]).map(v => JSON.stringify(v)).join(', ');
+    this.run(`window.${fn} && window.${fn}(${args})`);
+    liveDrawings++;
+    pushBar({ drawings: liveDrawings });
+  },
+  clearDrawings() {
+    this.run('window.clearDrawings && window.clearDrawings()');
+    liveDrawings = 0;
+    pushBar({ drawings: 0 });
+    if (!anyControl() && !(browserAgent && browserAgent.running)) { this.mode(''); this.hide(); }
+  },
+  setBar(on) { this.run(`window.setBar && window.setBar(${on ? 'true' : 'false'})`); },
+  // Live task finished: keep drawings up (no glow), otherwise hide.
+  end() {
+    if (liveDrawings > 0) { this.mode('drawings'); this.show(); } else { this.mode(''); this.hide(); }
+  }
 };
+let liveDrawings = 0;
 
 // ----- Settings → Experimental -----
 const EXP_DEFAULTS = {
@@ -1047,7 +1070,12 @@ const EXP_DEFAULTS = {
   liveHotkey: 'Control+Alt+Space',
   liveSpeed: 'fast',         // fast = Haiku + small screenshots, normal = your normal model
   liveHoldSec: 4,            // countdown before sending/deleting
-  liveTakeover: true         // touching the mouse pauses Violet
+  liveTakeover: true,        // touching the mouse pauses Violet
+  liveActionSpeed: 'balanced', // pointer/keys pace: deliberate | balanced | fast
+  liveInstructions: '',      // "Use Gmail for email", etc.
+  liveBarBg: '',             // Live bar colors ('' = Violet's)
+  liveBarText: '',
+  liveBarPos: 'center'       // center | left | right (drag the bar to change)
 };
 const exp = () => ({ ...EXP_DEFAULTS, ...(settings.experimental && typeof settings.experimental === 'object' ? settings.experimental : {}) });
 const liveReady = () => { const e = exp(); return !!(e.liveControl && e.liveAck); };
@@ -1066,12 +1094,83 @@ function mouseToOverlay(x, y) {
   return { x: Math.round(x / f), y: Math.round(y / f) };
 }
 
-// Live hotkey: start listening, or stop if it's already running.
+// Live hotkey: open the Live bar and listen. Pressed again: stop the task, or close the bar.
 function onLiveHotkey() {
   if (liveAgent && liveAgent.running) { liveAgent.stop(); return; }
   if (!liveReady()) return;
-  if (liveListening) { send('live:hotkey', { stop: true }); return; }
+  if (barOpen()) { closeLiveBar(); return; }
+  openLiveBar();
   send('live:hotkey', {});
+}
+
+// ----- Live bar: small floating bar at the top of the screen -----
+let barWin = null;
+const barState = { status: '', message: '', question: '', asking: false, running: false, drawings: 0, mic: false, hadTask: false };
+const barOpen = () => !!(barWin && !barWin.isDestroyed() && barWin.isVisible());
+function barBounds(h) {
+  const wa = screen.getPrimaryDisplay().workArea;
+  const w = Math.min(480, wa.width - 32);
+  const pos = exp().liveBarPos;
+  const x = pos === 'left' ? wa.x + 16 : pos === 'right' ? wa.x + wa.width - w - 16 : Math.round(wa.x + (wa.width - w) / 2);
+  return { x, y: wa.y + 10, width: w, height: Math.max(56, Math.min(260, Math.round(h || 96))) };
+}
+function createLiveBar() {
+  barWin = new BrowserWindow({
+    ...barBounds(96), frame: false, transparent: true, resizable: false, skipTaskbar: true, hasShadow: false, show: false,
+    minimizable: false, maximizable: false, fullscreenable: false, backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'livebar-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  barWin.setAlwaysOnTop(true, 'screen-saver');
+  // Keep the bar out of Violet's own screenshots (Windows/Mac; Linux hides it while shooting)
+  if (process.platform !== 'linux') { try { barWin.setContentProtection(true); } catch { /* old OS */ } }
+  barWin.loadFile(path.join(__dirname, 'src', 'livebar.html'));
+  barWin.webContents.on('did-finish-load', () => pushBar());
+  barWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  barWin.webContents.on('will-navigate', (e) => e.preventDefault());
+  // Dragged: snap to the nearest top spot (left, center, right) and remember it
+  barWin.on('moved', () => {
+    if (!barWin || barWin.isDestroyed()) return;
+    const b = barWin.getBounds(), wa = screen.getPrimaryDisplay().workArea;
+    const mid = b.x + b.width / 2 - wa.x;
+    const pos = mid < wa.width / 3 ? 'left' : mid > (wa.width * 2) / 3 ? 'right' : 'center';
+    settings.experimental = { ...exp(), liveBarPos: pos };
+    saveSettings();
+    barWin.setBounds(barBounds(b.height));
+  });
+  barWin.on('closed', () => { barWin = null; });
+}
+function pushBar(patch = {}) {
+  Object.assign(barState, patch);
+  if (!barWin || barWin.isDestroyed()) return;
+  const e = exp();
+  barWin.webContents.send('bar:state', { ...barState, running: !!(liveAgent && liveAgent.running), colors: { bg: e.liveBarBg, text: e.liveBarText } });
+}
+function openLiveBar() {
+  if (!barWin || barWin.isDestroyed()) createLiveBar();
+  barWin.setBounds(barBounds(barWin.getBounds().height));
+  if (!barWin.isVisible()) barWin.showInactive(); // don't take focus from the app you're in
+  overlay.setBar(true);
+  pushBar();
+}
+function closeLiveBar() {
+  if (liveAgent && liveAgent.running) liveAgent.stop();
+  send('live:hotkey', { stop: true });
+  if (liveDrawings) overlay.clearDrawings();
+  overlay.setBar(false);
+  if (barWin && !barWin.isDestroyed()) barWin.hide();
+  Object.assign(barState, { status: '', message: '', question: '', asking: false, hadTask: false, mic: false });
+  if (liveAgent && liveAgent.session) liveAgent.session.closeSoon(20000);
+}
+// Live control events -> chat + Live bar
+function liveEmit(e) {
+  if (e.type === 'question') {
+    pushBar({ asking: true, question: e.text, status: 'Question for you' });
+    emitChat({ type: 'delta', text: `${e.text}\n\n` });
+    return;
+  }
+  if (e.type === 'step' && barState.asking) pushBar({ asking: false, question: '' });
+  if (e.type === 'delta') pushBar({ message: e.text, asking: false });
+  emitChat(e);
 }
 const registerLiveHotkey = () => registerShortcut('live', liveReady() ? exp().liveHotkey : '', onLiveHotkey);
 
@@ -2101,21 +2200,55 @@ function setupIpc() {
     if (typeof text !== 'string' || !text.trim()) return { ok: false, error: 'Empty task.' };
     liveListening = true; // keep the overlay up through the hand-off
     win.hide();
+    openLiveBar();
+    const followUp = barState.hadTask;
+    pushBar({ hadTask: true, running: true, message: '', question: '', asking: false, status: 'Looking…' });
     chats.addUser(text.trim().slice(0, 2000), { kind: 'control', live: true });
     useChatSession();
     if (liveAgent.session) liveAgent.session.guardFile = bridge.guardFile;
-    liveAgent.run(text.trim().slice(0, 2000)).then(() => { liveListening = false; chats.setSession(bridge.sessionId); send('chats:changed'); send('live:ended'); showWindow(); });
+    liveAgent.run(text.trim().slice(0, 2000), { followUp }).then(() => {
+      liveListening = false;
+      chats.setSession(bridge.sessionId); send('chats:changed'); send('live:ended');
+      // The Live bar stays open for follow-ups (like Skydive); the main window only comes back if it was closed.
+      pushBar({ running: false, asking: false, status: barState.message ? 'Done. Say or type what\'s next.' : 'Ready' });
+      if (!barOpen()) showWindow();
+    });
     return { ok: true };
   });
   ipcMain.handle('live:steer', (_e, { text } = {}) => ({ ok: !!(liveAgent && liveAgent.steer(text)) }));
   ipcMain.handle('live:stop', () => { if (liveAgent) liveAgent.stop(); return { ok: true }; });
   ipcMain.handle('live:status', () => ({ ready: liveReady(), running: !!(liveAgent && liveAgent.running), hotkey: exp().liveHotkey }));
+  ipcMain.handle('live:clear', () => { overlay.clearDrawings(); return { ok: true }; });
+  // ----- Live bar -----
+  const fromBar = (e) => !!(barWin && !barWin.isDestroyed() && e.sender === barWin.webContents);
+  ipcMain.handle('bar:send', (e, text) => {
+    if (!fromBar(e) || !liveReady()) return { ok: false };
+    const t = String(text || '').trim().slice(0, 1000);
+    if (!t) return { ok: false };
+    if (barWin.isFocused()) barWin.blur(); // hand the keyboard back to your app
+    if (liveAgent.running) return { ok: liveAgent.steer(t) };
+    if (/^(clear|clear (the )?drawings|erase (that|the drawings)|remove (the )?drawings)[.!]?$/i.test(t)) { overlay.clearDrawings(); return { ok: true }; }
+    send('live:typed', { text: t });
+    return { ok: true };
+  });
+  ipcMain.handle('bar:stop', (e) => { if (fromBar(e) && liveAgent) liveAgent.stop(); return { ok: true }; });
+  ipcMain.handle('bar:mic', (e, on) => { if (fromBar(e)) send('live:mic', { on: !!on }); return { ok: true }; });
+  ipcMain.handle('bar:clear', (e) => { if (fromBar(e)) overlay.clearDrawings(); return { ok: true }; });
+  ipcMain.handle('bar:close', (e) => { if (fromBar(e)) closeLiveBar(); return { ok: true }; });
+  ipcMain.on('bar:size', (e, h) => {
+    if (!fromBar(e)) return;
+    const b = barWin.getBounds();
+    const nb = barBounds(h);
+    if (Math.abs(b.height - nb.height) > 1) barWin.setBounds({ ...nb, x: b.x, y: b.y });
+  });
   // The renderer is listening for the first words: show the glow so you know.
   ipcMain.handle('live:listening', (_e, on) => {
     liveListening = !!on;
+    pushBar({ mic: !!on });
     if (liveAgent && liveAgent.running) return { ok: true };
     if (liveAgent.session) liveAgent.session.guardFile = bridge.guardFile;
     if (on) liveAgent.prewarm(); else liveAgent.cool(); // start Claude while you talk
+    if (barOpen()) return { ok: true }; // the bar's mic button shows it
     if (on) { overlay.show(); overlay.mode('listening'); overlay.status('Listening… say what to do'); overlay.hint('Esc', 'to cancel'); setEscGuardListening(true); }
     else { setEscGuardListening(false); overlay.mode(''); overlay.hint('Esc', 'to stop'); overlay.hide(); }
     return { ok: true };
@@ -2220,6 +2353,10 @@ function setupIpc() {
       if (typeof x.liveHotkey === 'string') e.liveHotkey = x.liveHotkey.slice(0, 60);
       if (['fast', 'normal'].includes(x.liveSpeed)) e.liveSpeed = x.liveSpeed;
       if ('liveHoldSec' in x) e.liveHoldSec = Math.max(2, Math.min(15, Math.round(Number(x.liveHoldSec) || 4)));
+      if (['deliberate', 'balanced', 'fast'].includes(x.liveActionSpeed)) e.liveActionSpeed = x.liveActionSpeed;
+      if (typeof x.liveInstructions === 'string') e.liveInstructions = x.liveInstructions.slice(0, 2000);
+      for (const k of ['liveBarBg', 'liveBarText']) if (typeof x[k] === 'string') e[k] = /^#[0-9a-f]{6}$/i.test(x[k]) ? x[k] : '';
+      if (['center', 'left', 'right'].includes(x.liveBarPos)) e.liveBarPos = x.liveBarPos;
       settings.experimental = e;
       if (!registerLiveHotkey()) {
         // Taken by another app: keep the old key
@@ -2227,7 +2364,8 @@ function setupIpc() {
         registerLiveHotkey();
         result.liveHotkeyOk = false;
       }
-      if (!liveReady() && liveAgent && liveAgent.running) liveAgent.stop();
+      if (!liveReady()) { if (liveAgent && liveAgent.running) liveAgent.stop(); if (barOpen()) closeLiveBar(); }
+      if (barOpen()) { barWin.setBounds(barBounds(barWin.getBounds().height)); pushBar(); }
       delete patch.experimental;
     }
 
@@ -2484,13 +2622,15 @@ if (!app.requestSingleInstanceLock()) {
       screensDir: SCREENS_DIR,
       getSettings: () => settings,
       buildInstructions,
-      emit: emitChat,
+      emit: liveEmit,
       hideWindows: () => [win, overlayWin],
-      shotWindows: () => (process.platform === 'linux' ? [win, overlayWin] : [win]), // the overlay is kept out of shots on Win/Mac
+      shotWindows: () => (process.platform === 'linux' ? [win, overlayWin, barWin].filter(Boolean) : [win]), // the overlay is kept out of shots on Win/Mac
       setEscGuard,
       getCursor: () => { try { return cursorMouse(); } catch { return null; } },
       toOverlay: mouseToOverlay,
-      getLive: () => { const e = exp(); return { speed: e.liveSpeed, holdSec: e.liveHoldSec, takeover: e.liveTakeover }; },
+      getLive: () => { const e = exp(); return { speed: e.liveSpeed, holdSec: e.liveHoldSec, takeover: e.liveTakeover, actionSpeed: e.liveActionSpeed, instructions: e.liveInstructions }; },
+      // Typing into the Live bar takes keyboard focus; give it back before Violet types
+      beforeKeys: async () => { if (barWin && !barWin.isDestroyed() && barWin.isFocused()) { barWin.blur(); await new Promise(r => setTimeout(r, 150)); } },
       // Fast engine: one Claude process for the whole task, screenshots sent inline, streamed replies
       session: new LiveSession({ cwd: WORKSPACE_DIR, getSettings: () => settings, guardFile: bridge.guardFile })
     });

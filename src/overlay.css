@@ -60,3 +60,15 @@ body.listening .orb { background: radial-gradient(circle at 35% 30%, #fff, #7dd3
   color: #f3eefe; font-size: 13px;
 }
 @media (prefers-reduced-motion: reduce) { .ring, .frame, .orb { animation: none; } }
+
+/* ----- Drawings (Live control) ----- */
+#draw-svg { position: fixed; inset: 0; pointer-events: none; overflow: visible; }
+.draw-shape { fill: none; stroke: #f0abfc; stroke-width: 4; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(240, 171, 252, 0.8)); }
+.draw-label, .draw-note {
+  position: fixed; transform: translateX(-50%);
+  padding: 5px 11px; border-radius: 9px;
+  background: rgba(18, 12, 30, 0.95); border: 1px solid rgba(167, 139, 250, 0.6);
+  color: #f3eefe; font-size: 14px; white-space: nowrap;
+}
+.draw-note { transform: none; white-space: normal; max-width: 340px; line-height: 1.4; border-color: rgba(240, 171, 252, 0.8); }
+body.drawonly .frame, body.drawonly .pill, body.bar .pill { display: none; }

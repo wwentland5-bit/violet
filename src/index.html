@@ -699,11 +699,13 @@
 
         <div class="exp-card">
           <h4>Live control <span class="exp-tag">Skydive-style</span></h4>
-          <p class="hint">Press a hotkey and just say what you want ("make this chart a bar chart"). Violet starts working on your screen as soon as it hears the first part, and you can keep talking to steer it ("no, the other one"). Ask "where do I…?" and it circles the spot instead of clicking.</p>
+          <p class="hint">Press a hotkey and a small bar opens at the top of your screen. Say or type what you want ("make this chart a bar chart"). Violet starts working as soon as it hears the first part, and you can keep talking or typing to steer it ("no, the other one"). Ask "where do I…?" and it circles the spot, draws an arrow or writes a note instead of clicking.</p>
           <ul class="hint exp-list">
             <li>Touch the mouse and it backs off until you let go.</li>
             <li>Before it sends, posts or deletes anything, a countdown shows on screen. Esc or moving the mouse cancels.</li>
-            <li>It still stops and asks before buying, passwords and security settings. Esc stops everything.</li>
+            <li>If it needs something from you, it asks in the bar and keeps going once you answer.</li>
+            <li>The bar stays open after a task, so follow-ups remember what it just did. Ctrl+D switches between talking and typing.</li>
+            <li>It still stops and asks before buying, passwords and security settings. Esc stops everything. Screenshots are deleted when a task ends.</li>
           </ul>
           <label class="toggle"><input type="checkbox" id="exp-live"><span>Turn on Live control</span></label>
           <label class="toggle" id="exp-ack-row"><input type="checkbox" id="exp-ack"><span>I understand Violet will move my mouse and type on my computer while Live control is running</span></label>
@@ -712,14 +714,23 @@
               <span>Hotkey</span>
               <input type="text" id="exp-hotkey" readonly title="Click, then press your new key combo">
             </label>
-            <p class="hint">Press it, talk, and Violet goes. Press it again (or Esc) to stop.</p>
+            <p class="hint">Opens the Live bar and starts listening. Press it again to stop a task, or to close the bar. Esc also stops a task.</p>
             <label class="field">
-              <span>Speed</span>
+              <span>Model speed</span>
               <select id="exp-speed">
                 <option value="fast">Fast: Haiku, smaller screenshots</option>
                 <option value="normal">Careful: your normal model</option>
               </select>
             </label>
+            <label class="field">
+              <span>Action speed</span>
+              <select id="exp-action">
+                <option value="deliberate">Deliberate: slow, easy to follow</option>
+                <option value="balanced">Balanced</option>
+                <option value="fast">Fast: jumps straight there</option>
+              </select>
+            </label>
+            <p class="hint">How fast the pointer moves and keys are pressed. Separate from model speed.</p>
             <label class="field">
               <span>Countdown before send/delete</span>
               <select id="exp-hold">
@@ -730,6 +741,24 @@
               </select>
             </label>
             <label class="toggle"><input type="checkbox" id="exp-takeover"><span>Pause when I touch the mouse</span></label>
+            <label class="field col exp-block">
+              <span>Instructions for Live control</span>
+              <textarea id="exp-instr" rows="3" maxlength="2000" placeholder="Use Gmail in Chrome for email. Use Google Docs, not Word."></textarea>
+            </label>
+            <div class="exp-colors">
+              <span>Bar colors</span>
+              <label>Background <input type="color" id="exp-bg" value="#150f24"></label>
+              <label>Text <input type="color" id="exp-fg" value="#f3eefe"></label>
+              <button class="btn small ghost" type="button" id="exp-colors-reset">Reset</button>
+            </div>
+            <label class="field">
+              <span>Bar position</span>
+              <select id="exp-pos">
+                <option value="left">Top left</option>
+                <option value="center">Top center</option>
+                <option value="right">Top right</option>
+              </select>
+            </label>
             <form class="exp-try" id="exp-try">
               <input type="text" id="exp-try-text" placeholder="Or type a task to try it, like: open Notepad and write hi">
               <button class="btn small" type="submit">Start</button>

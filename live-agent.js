@@ -29,6 +29,12 @@ const LIVE_RULES = `LIVE MODE (extra rules, these win over the ones above):
 - The screenshot comes attached to each message (or as a file to Read if the message says so).
 - The user may talk to you while you work. Lines marked USER SAID are new instructions from them: the newest one wins, even if it changes the whole task.
 - To SHOW the user where something is without clicking, use {"type":"point","x":100,"y":200,"label":"Chart type is here"}. If they only asked where/how to do something, point at it and use status "done" with a one-line tip in "message".
+- You can also DRAW on screen to teach. Drawings stay until the user clears them:
+  {"type":"circle","x":100,"y":200,"w":80,"h":30,"label":"Layer mask"} circles a box (x, y = top-left corner),
+  {"type":"arrow","x":400,"y":300,"toX":120,"toY":210,"label":"Drag this"} draws an arrow,
+  {"type":"note","x":500,"y":120,"text":"Short tip shown on screen"} writes a short note on screen,
+  {"type":"clear_drawings"} removes them. Drawings never click anything, so they're fine with status "done".
+- If you need something from the user to continue, use status "ask" with the question in "message". They'll answer and you'll keep going with the same task.
 - Before an action that SENDS or POSTS something (message, email, comment, form) or DELETES something, add "hold":"what will happen" to that action, like {"type":"key","keys":"enter","hold":"Send the message to Sam"}. Violet shows a short countdown so the user can cancel. Don't use "ask" for those any more.
 - Still use status "ask" before buying anything, entering a password, or changing account/security settings.`;
 
@@ -49,6 +55,25 @@ function holdFor(a, thought) {
   }
   return '';
 }
+
+const DRAW_TYPES = new Set(['point', 'circle', 'arrow', 'note', 'clear_drawings']);
+const isDrawing = (a) => !!a && DRAW_TYPES.has(a.type);
+/** Human label for actions, drawings included. */
+function label(a) {
+  if (!a) return '';
+  if (a.type === 'point') return `Point at ${a.x}, ${a.y}${a.label ? ` (${a.label})` : ''}`;
+  if (a.type === 'circle') return `Circle ${a.label ? `"${a.label}"` : `at ${a.x}, ${a.y}`}`;
+  if (a.type === 'arrow') return `Arrow to ${a.toX}, ${a.toY}${a.label ? ` (${a.label})` : ''}`;
+  if (a.type === 'note') return `Note: ${String(a.text || '').slice(0, 60)}`;
+  if (a.type === 'clear_drawings') return 'Clear drawings';
+  return describe(a);
+}
+/** Action speed: how fast the pointer moves and keys go, separate from model speed. */
+const ACTION_SPEED = {
+  deliberate: { delay: 350, glide: 14, glideMs: 320 },
+  balanced: { delay: 140, glide: 6, glideMs: 130 },
+  fast: { delay: 60, glide: 0, glideMs: 0 }
+};
 
 /** "stop", "cancel", "never mind" on their own = stop. */
 function isStopWords(text) {
@@ -74,6 +99,8 @@ class LiveAgent extends Agent {
     this.interrupted = false;
     this.expected = null;    // where Violet last left the mouse
     this.session = opts.session || null; // fast engine (LiveSession), optional
+    this.beforeKeys = opts.beforeKeys || (async () => {}); // make sure the Live bar isn't holding keyboard focus
+    this.askTimeoutMs = opts.askTimeoutMs || 180000;
     this.turnSeq = 0;
     this.wakeThink = null;
     this.fastBroken = false;
@@ -159,10 +186,38 @@ class LiveAgent extends Agent {
     } catch { /* bad coordinates: the action failed anyway */ }
   }
 
-  point(a, shot) {
-    const [mx, my] = this.toScreen(shot, a.x, a.y);
-    const p = this.toOverlay(mx, my);
-    this.overlay.point(p.x, p.y, String(a.label || '').slice(0, 80));
+  point(a, shot) { return this.draw(a, shot); }
+
+  /** Rings, circles, arrows and notes on the overlay. Never clicks. */
+  draw(a, shot) {
+    const at = (x, y) => { const [mx, my] = this.toScreen(shot, x, y); return this.toOverlay(mx, my); };
+    const text = (v, n) => String(v || '').slice(0, n);
+    if (a.type === 'clear_drawings') { this.overlay.clearDrawings(); return; }
+    if (a.type === 'point') { const p = at(a.x, a.y); this.overlay.point(p.x, p.y, text(a.label, 80)); return; }
+    if (a.type === 'circle') {
+      const p1 = at(a.x, a.y), p2 = at(Number(a.x) + Math.max(4, Number(a.w) || 40), Number(a.y) + Math.max(4, Number(a.h) || 40));
+      this.overlay.draw('circle', [p1.x, p1.y, p2.x - p1.x, p2.y - p1.y], text(a.label, 80));
+      return;
+    }
+    if (a.type === 'arrow') { const p1 = at(a.x, a.y), p2 = at(a.toX, a.toY); this.overlay.draw('arrow', [p1.x, p1.y, p2.x, p2.y], text(a.label, 80)); return; }
+    if (a.type === 'note') { const p = at(a.x, a.y); this.overlay.draw('note', [p.x, p.y], text(a.text, 240)); }
+  }
+
+  /** Glide the pointer to where it's going so you can follow it (Deliberate / Balanced). */
+  async glideTo(a, shot) {
+    const sp = ACTION_SPEED[this.getLive().actionSpeed] || ACTION_SPEED.balanced;
+    if (!sp.glide || !['click', 'move', 'drag'].includes(a.type)) return;
+    const from = this.getCursor();
+    if (!from) return;
+    let to;
+    try { to = this.toScreen(shot, a.x, a.y); } catch { return; }
+    for (let i = 1; i <= sp.glide; i++) {
+      if (this.stopped) return;
+      const t = i / sp.glide, e = t * t * (3 - 2 * t); // ease in-out
+      await this.input.move(Math.round(from.x + (to[0] - from.x) * e), Math.round(from.y + (to[1] - from.y) * e));
+      await sleep(sp.glideMs / sp.glide);
+    }
+    this.expected = { x: to[0], y: to[1] };
   }
 
   /** Start the fast engine early (while you're still talking). */
@@ -180,24 +235,28 @@ class LiveAgent extends Agent {
 
   /** One action with all the live checks. Returns { line, cut }. */
   async doAction(a, shot, thought, live, delay) {
-    if (a.type === 'point') return { line: 'OK: pointed' };
+    if (isDrawing(a)) return { line: `OK: ${label(a)}` };
     if (this.said.length) return { line: 'Skipped the rest: the user said something new.', cut: true };
     if (this.userHasMouse()) {
       await this.waitForMouse();
       return { line: 'Paused: the user moved the mouse, so the screen may have changed. Look again.', cut: true };
     }
-    const label = describe(a);
+    const what = describe(a);
     const hold = holdFor(a, thought);
     if (hold) {
       const go = await this.countdown(hold, live.holdSec);
       if (!go) {
         if (this.stopped) return { line: 'Stopped.', cut: true };
-        return { line: `CANCELLED by the user: ${label} (${hold}). Don't retry it unless they ask.`, cut: true };
+        return { line: `CANCELLED by the user: ${what} (${hold}). Don't retry it unless they ask.`, cut: true };
       }
     }
-    this.overlay.status(label);
+    this.overlay.status(what);
     let line;
-    try { await this.exec(a, shot); this.track(a, shot); line = `OK: ${label}`; } catch (err) { line = `FAILED: ${label} (${err.message})`; }
+    try {
+      if (a.type === 'type' || a.type === 'key') await this.beforeKeys();
+      await this.glideTo(a, shot);
+      await this.exec(a, shot); this.track(a, shot); line = `OK: ${what}`;
+    } catch (err) { line = `FAILED: ${what} (${err.message})`; }
     await sleep(delay);
     return { line };
   }
@@ -220,7 +279,7 @@ class LiveAgent extends Agent {
       }
 
       // ---- fast engine ----
-      if (first && this.session.used) { this.session.close(); this.session.used = false; }
+      if (first && this.session.used && !this.followUp) { this.session.close(); this.session.used = false; }
       this.session.start(model);
       this.session.used = true;
       const img = fs.readFileSync(shot.file).toString('base64');
@@ -229,10 +288,10 @@ class LiveAgent extends Agent {
       const live_ = () => turnId === this.turnSeq && !this.stopped && !ran.cut;
       const enqueue = (a) => {
         queued++;
-        if (a.type === 'point') { try { this.point(a, shot); ran.pointed = true; } catch { /* bad x/y */ } }
+        if (isDrawing(a)) { try { this.draw(a, shot); ran.pointed = true; } catch { /* bad x/y */ } }
         queue = queue.then(async () => {
           if (!live_()) return;
-          if (a.type === 'point') { ran.results.push('OK: pointed'); ran.count++; return; }
+          if (isDrawing(a)) { ran.results.push(`OK: ${label(a)}`); ran.count++; return; }
           if (status !== 'continue') return;
           const r = await this.doAction(a, shot, ran.thought, live, delay);
           ran.results.push(r.line); ran.count++;
@@ -250,7 +309,7 @@ class LiveAgent extends Agent {
         if (!status) return;
         for (let i = queued; i < pp.actions.length && i < 6; i++) {
           if (status === 'continue' && ran.thought) enqueue(pp.actions[i]);
-          else if (pp.actions[i].type === 'point') enqueue(pp.actions[i]);
+          else if (isDrawing(pp.actions[i])) enqueue(pp.actions[i]);
           else break;
         }
       };
@@ -281,7 +340,7 @@ class LiveAgent extends Agent {
         status = plan.status;
         if (!ran.thought) ran.thought = String(plan.thought || '');
         for (let i = queued; i < Math.min(plan.actions.length, 6); i++) {
-          if (status === 'continue' || plan.actions[i].type === 'point') enqueue(plan.actions[i]);
+          if (status === 'continue' || isDrawing(plan.actions[i])) enqueue(plan.actions[i]);
         }
       }
       await queue;
@@ -290,7 +349,12 @@ class LiveAgent extends Agent {
     } finally { this.thinking = false; }
   }
 
-  async run(task) {
+  /**
+   * @param {string} task
+   * @param {{followUp?: boolean}} [opts] followUp = another task from the same open Live bar:
+   *   keep the same Claude session so it remembers what you just did.
+   */
+  async run(task, opts = {}) {
     if (this.running) return;
     this.running = true;
     this.stopped = false;
@@ -302,7 +366,9 @@ class LiveAgent extends Agent {
     const fast = live.speed !== 'normal';
     const maxSteps = Math.max(5, Math.min(150, (Number(settings.maxSteps) || 25) * 2));
     const model = this.liveModel();
-    const delay = fast ? 70 : 150;
+    const delay = (ACTION_SPEED[live.actionSpeed] || ACTION_SPEED.balanced).delay;
+    this.followUp = !!opts.followUp && this.fastOk() && this.session.open && this.session.used;
+    const prefs = String(live.instructions || '').trim().slice(0, 2000);
 
     clearScreenshots(this.screensDir);
     this.overlay.show();
@@ -328,7 +394,10 @@ class LiveAgent extends Agent {
         let prompt;
         if (first) {
           const progress = step > 1 && recent.length ? `\n\nPROGRESS SO FAR (you already did this):\n${recent.slice(-6).map(r => `- ${r}`).join('\n')}` : '';
-          prompt = `<violet_instructions>\n${this.buildInstructions(false)}\n\n${CONTROL_RULES}\n\n${LIVE_RULES}\n</violet_instructions>\n\nTASK: ${task}${progress}${feedback && step > 1 ? `\n\nResults of your last actions:\n${feedback}` : ''}${heardText}`;
+          prompt = this.followUp && step === 1
+            ? `NEW TASK (the last one is finished, keep the same rules): ${task}`
+            : `<violet_instructions>\n${this.buildInstructions(false)}\n\n${CONTROL_RULES}\n\n${LIVE_RULES}${prefs ? `\n\nTHE USER'S LIVE CONTROL PREFERENCES (follow these):\n${prefs}` : ''}\n</violet_instructions>\n\nTASK: ${task}${progress}${feedback && step > 1 ? `\n\nResults of your last actions:\n${feedback}` : ''}`;
+          prompt += heardText;
         } else {
           prompt = `${feedback ? `Results of your last actions:\n${feedback}` : 'Keep going.'}${heardText}`;
         }
@@ -356,7 +425,7 @@ class LiveAgent extends Agent {
         const thought = String(plan.thought || '');
         const actions = plan.actions.slice(0, 6);
         if (thought) recent.push(thought.slice(0, 140));
-        this.emit({ type: 'step', step, thought, actions: actions.map(a => (a.type === 'point' ? `Point at ${a.x}, ${a.y}${a.label ? ` (${a.label})` : ''}` : describe(a))) });
+        this.emit({ type: 'step', step, thought, actions: actions.map(label) });
         if (thought && !res.ran.early) this.overlay.status(thought.slice(0, 90));
 
         if (res.ran.early) {
@@ -364,14 +433,24 @@ class LiveAgent extends Agent {
           if (res.ran.pointed) pointed = true;
         } else {
           // Old path: points always show, even on done/ask
-          for (const a of actions) if (a.type === 'point') { try { this.point(a, shot); pointed = true; } catch { /* bad x/y */ } }
+          for (const a of actions) if (isDrawing(a)) { try { this.draw(a, shot); pointed = true; } catch { /* bad x/y */ } }
         }
 
-        if (plan.status === 'done' || plan.status === 'ask') {
-          if (this.said.length && plan.status === 'done') { feedback = 'You said done, but the user just said something new.'; continue; }
-          const msg = String(plan.message || (plan.status === 'done' ? 'Done!' : 'I need your input to continue.'));
-          this.emit({ type: 'delta', text: msg });
-          if (plan.status === 'ask') this.emit({ type: 'ask' });
+        if (plan.status === 'ask') {
+          // Ask, then wait for your answer (voice or typed in the Live bar) and keep going.
+          const q = String(plan.message || 'I need your input to continue.');
+          this.emit({ type: 'question', text: q });
+          this.overlay.status(`Question: ${q.slice(0, 80)}`);
+          const t0 = Date.now();
+          while (!this.stopped && !this.said.length && Date.now() - t0 < this.askTimeoutMs) await sleep(150);
+          if (this.stopped) break;
+          if (!this.said.length) { this.emit({ type: 'delta', text: q }); this.emit({ type: 'ask' }); ended = true; break; }
+          feedback = `You asked: "${q.slice(0, 200)}". The user answered (see USER SAID). Keep going with the task.`;
+          continue;
+        }
+        if (plan.status === 'done') {
+          if (this.said.length) { feedback = 'You said done, but the user just said something new.'; continue; }
+          this.emit({ type: 'delta', text: String(plan.message || 'Done!') });
           ended = true;
           break;
         }
@@ -399,8 +478,9 @@ class LiveAgent extends Agent {
     } finally {
       this.setEscGuard(false);
       this.overlay.hold('', 0);
-      this.overlay.mode('');
-      this.overlay.hide();
+      if (this.overlay.end) this.overlay.end(); // keeps drawings up if there are any
+      else { this.overlay.mode(''); this.overlay.hide(); }
+      try { clearScreenshots(this.screensDir); } catch { /* fine */ } // like Skydive: screenshots aren't kept
       this.running = false;
       this.thinking = false;
       if (this.session) this.session.closeSoon(90000); // stays warm a bit for a follow-up
@@ -409,5 +489,5 @@ class LiveAgent extends Agent {
   }
 }
 
-module.exports = { LiveAgent, partialPlan, LIVE_RULES, holdFor, isStopWords, RISKY_RE };
+module.exports = { LiveAgent, partialPlan, isDrawing, label, ACTION_SPEED, LIVE_RULES, holdFor, isStopWords, RISKY_RE };
 

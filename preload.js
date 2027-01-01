@@ -27,7 +27,10 @@ contextBridge.exposeInMainWorld('violet', {
     status: () => ipcRenderer.invoke('live:status'),
     listening: (on) => ipcRenderer.invoke('live:listening', !!on),
     onHotkey: (fn) => ipcRenderer.on('live:hotkey', (_e, d) => fn(d || {})),
-    onEnded: (fn) => ipcRenderer.on('live:ended', () => fn())
+    onEnded: (fn) => ipcRenderer.on('live:ended', () => fn()),
+    clear: () => ipcRenderer.invoke('live:clear'),
+    onTyped: (fn) => ipcRenderer.on('live:typed', (_e, d) => fn((d && d.text) || '')),
+    onMic: (fn) => ipcRenderer.on('live:mic', (_e, d) => fn(!!(d && d.on)))
   },
   control: {
     // Only called after the user clicks "Allow" on the permission card
