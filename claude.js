@@ -199,6 +199,9 @@ class ClaudeBridge {
 
         // Whole message (fallback when token streaming isn't available)
         if (msg.type === 'assistant' && msg.message) {
+          // Claude Code's own error notes (not signed in, etc.) arrive as a "<synthetic>" message.
+          // They're repeated in the result as an error, which gets a friendly wording, so skip them here.
+          if (msg.message.model === '<synthetic>') return;
           const id = msg.message.id;
           for (const block of msg.message.content || []) {
             if (block.type === 'text' && !streamedIds.has(id)) emitText(id, block.text);

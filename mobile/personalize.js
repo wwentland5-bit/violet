@@ -56,6 +56,8 @@
   $('btn-personalize').addEventListener('click', openSheet);
   $('pz-close').addEventListener('click', closeSheet);
   $('pz-scrim').addEventListener('click', closeSheet);
+  // A keyboard's Escape (iPad, Android with a keyboard) closes it too
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('pz').hidden) closeSheet(); });
 
   // ---------- Update Violet on the PC ----------
   let pcuPoll = null;
