@@ -33,8 +33,10 @@
       if (st.quickScanAgeDays != null) facts.push(`last quick scan ${st.quickScanAgeDays === 0 ? 'today' : st.quickScanAgeDays + ' d ago'}`);
       if (st.tamper != null) facts.push(`tamper protection ${st.tamper ? 'on' : 'off'}`);
     }
-    box.append(el('div', 'hint', facts.join(' · ') || (st.error || 'Checking…')));
-    for (const i of sc.issues) box.append(el('div', 'tl-note', '• ' + i));
+    const fallback = st.error || 'Checking…';
+    box.append(el('div', 'hint', facts.join(' · ') || fallback));
+    // The engine's error is often the same sentence as the only issue; don't print it twice
+    for (const i of sc.issues) if (facts.length || i !== fallback) box.append(el('div', 'tl-note', '• ' + i));
     if (v.scanning) box.append(el('div', 'tl-note', `⏳ ${v.scanning.kind === 'full' ? 'Full' : 'Quick'} scan running since ${new Date(v.scanning.started).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}…`));
     $('ts-quick').disabled = $('ts-full').disabled = !!v.scanning;
     const ev = $('ts-events'); ev.textContent = '';
