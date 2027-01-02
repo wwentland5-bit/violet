@@ -12,6 +12,7 @@
 //   - it warns if heat has been on non-stop for hours
 // ============================================================
 const fs = require('fs');
+const { isLanHost } = require('./plugs');
 
 const STALE_MS = 3 * 60000;          // no fresh reading for 3 min -> heat off
 const REASSERT_MS = 10 * 60000;      // re-send the wanted state every 10 min (plugs can reboot)
@@ -56,6 +57,8 @@ class TankAutopilot {
       heatPlug: plug(t.heatPlug), onBelow: n(t.onBelow), offAbove: n(t.offAbove),
       lightPlug: plug(t.lightPlug), lightOn: /^\d{1,2}:\d{2}$/.test(t.lightOn || '') ? t.lightOn : '', lightOff: /^\d{1,2}:\d{2}$/.test(t.lightOff || '') ? t.lightOff : ''
     };
+    for (const [what, pl] of [['heat', tank.heatPlug], ['light', tank.lightPlug]]) if (pl && !isLanHost(pl.host)) throw new Error(`The ${what} plug address "${pl.host}" isn't on your home network (use something like 192.168.1.70 or shelly-heat.local).`);
+    if (tank.sensorId && this.hasSensor && !this.hasSensor(tank.sensorId)) throw new Error('That sensor doesn\'t exist any more. Pick one from the list.');
     if (tank.heatPlug && (tank.onBelow == null || tank.offAbove == null)) throw new Error('Set both temperatures for the heat: turn on below, turn off above.');
     if (tank.heatPlug && tank.onBelow >= tank.offAbove) throw new Error('"Turn heat on below" has to be lower than "turn heat off above".');
     if (tank.on && tank.heatPlug && !tank.sensorId) throw new Error('Pick the sensor in this tank first, so Violet knows the temperature.');

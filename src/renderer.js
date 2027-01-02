@@ -403,7 +403,7 @@ function addStep(ev) {
   step.className = 'step';
   const num = document.createElement('span');
   num.className = 'num';
-  num.textContent = `Step ${ev.step}`;
+  num.textContent = ev.step ? `Step ${ev.step}` : 'Note'; // step 0 = a note ("You said…", replay hand-over), not a real step
   const thought = document.createElement('span');
   thought.textContent = ev.thought || '';
   step.append(num, thought);

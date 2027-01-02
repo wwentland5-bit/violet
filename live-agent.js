@@ -337,8 +337,9 @@ class LiveAgent extends Agent {
         await queue;
         return { text: '', stopped: this.stopped, interrupted: this.interrupted, ran };
       }
+      if (res.error && res.text) return { ...res, ran }; // Claude answered with an error (not signed in, usage limit…): say that, don't retry
       if (res.error && !res.text) {
-        // Couldn't use the fast engine (old Claude Code?): fall back for the rest of this task.
+        // Couldn't use the fast engine at all (old Claude Code?): fall back for the rest of this task.
         if (first) {
           this.fastBroken = true;
           this.session.close();

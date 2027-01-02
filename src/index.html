@@ -73,6 +73,7 @@
               <div class="hero-orb"><div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div><div class="orb big"></div></div>
               <h1 id="greeting">Hey, I'm Violet.</h1>
               <p>Ask me anything. Press <kbd id="hotkey-hint">Alt+Shift+V</kbd> anytime to call me.</p>
+              <div class="home-dash" id="home-dash" hidden aria-label="At a glance"></div>
               <div class="suggestions">
                 <button class="suggestion" data-prompt="What can you do?"><b>What can you do?</b><span>A quick tour of my powers</span></button>
                 <button class="suggestion" data-prompt="Help me debug some code"><b>Debug some code</b><span>Paste it in or open a project</span></button>
@@ -221,6 +222,7 @@
       </div>
 
       <div class="tab-panel" data-panel="look">
+        <label class="toggle"><input type="checkbox" id="home-dash-on"><span>Show the Home dashboard on the start screen (printer, tanks, what's scheduled)</span></label>
         <h3>Design studio</h3>
         <div class="ds-card">
           <p class="hint">Describe any look and Violet's AI designs it: colors, buttons, chat bubbles, fonts, animated backgrounds, a new layout, or a whole new interface. You see it right away and choose to keep it.</p>
@@ -1531,6 +1533,7 @@
   </div>
   <script src="year.js"></script>
   <script src="tanks-ui.js"></script>
+  <script src="home.js"></script>
   <script src="live.js"></script>
   <script src="selftest-ui.js"></script>
   <script src="settings-search.js"></script>

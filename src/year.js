@@ -90,10 +90,12 @@
     const now = new Date().getFullYear();
     const sel = $('yr-year');
     if (!sel.options.length) for (let y = now; y >= now - 4; y--) sel.append(new Option(String(y), String(y)));
-    sel.value = String(now);
+    // Early in the year (or before anything happened this year) you want LAST year's recap
+    const pick = new Date().getMonth() === 0 ? now - 1 : now;
+    sel.value = String(pick);
     $('yr-modal').hidden = false;
     $('yr-close').focus();
-    load(now);
+    load(pick).then(() => { if (current && current.empty && pick === now) { sel.value = String(now - 1); load(now - 1); } });
   }
   function close() { $('yr-modal').hidden = true; }
 

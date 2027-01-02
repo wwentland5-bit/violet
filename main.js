@@ -219,6 +219,7 @@ const DEFAULT_SETTINGS = {
   voiceHotkey: 'Alt+Shift+Space',
   // Settings → Experimental (each feature off until you turn it on)
   experimental: {},
+  homeDash: true,            // Home dashboard tiles on the start screen
   missedOn: true,            // "What did I miss?" card when you come back
   missedMin: 10,             // ...after at least this many minutes away
   wakeWord: false,
@@ -439,6 +440,7 @@ function printerPhotoAlert(title, message, jpeg, level) {
 
 // ----- Print watchdog: camera photo every few minutes while printing -----
 let watchdog = null;
+let violetPausedAt = 0; // pauses Violet made itself (watchdog or your button) don't get the generic "paused" alert
 function printerCode() { const cfg = settings.printer || {}; return { host: cfg.host, code: openSecret(cfg.codeEnc) }; }
 async function judgePhoto(jpeg, st, model) {
   if (settings.brain === 'local') return { error: 'The print watchdog needs Claude to look at photos (Brain is set to local).' };
@@ -459,7 +461,7 @@ function ensureWatchdog() {
     status: () => (printer ? printer.status() : null),
     grab: () => grabFrame(printerCode()),
     judge: judgePhoto,
-    pause: async () => { if (printer) printer.command('pause'); },
+    pause: async () => { if (printer) { violetPausedAt = Date.now(); printer.command('pause'); } },
     alert: printerPhotoAlert,
     onEvent: () => send('printer:watch', watchView())
   });
@@ -491,7 +493,7 @@ function startPrinter() {
     if (to === 'FINISH' && !(wc.on && wc.finishPhoto)) printerAlert(`${st.name}: print finished`, `${job} is done. ✅`, 'good');
     else if (to === 'FINISH') { /* the watchdog sends the finish photo (or the plain alert if the camera is busy) */ }
     else if (to === 'FAILED') printerAlert(`${st.name}: print failed`, `${job} stopped at ${st.percent}% (layer ${st.layer}/${st.layers}).`, 'alert');
-    else if (to === 'PAUSE') printerAlert(`${st.name}: print paused`, `${job} paused at ${st.percent}%. It may need you (filament out, or a problem).`, 'alert');
+    else if (to === 'PAUSE' && Date.now() - violetPausedAt > 90000) printerAlert(`${st.name}: print paused`, `${job} paused at ${st.percent}%. It may need you (filament out, or a problem).`, 'alert');
     else if (to === 'RUNNING' && from !== 'PAUSE') printerAlert(`${st.name}: print started`, `${job}: about ${st.minutesLeft} min.`, 'good');
   });
   printer.on('problem', (st) => { if (st.state !== 'FAILED') printerAlert(`${st.name} needs attention`, `Printer error code ${st.errorCode.toString(16).toUpperCase()}. Check the printer screen.`, 'alert'); });
@@ -1371,7 +1373,7 @@ async function speedCheck() {
       sess.turn({ text: 'Speed test. Reply with exactly: {"status":"done","thought":"ok","actions":[],"message":"ok"}', imageB64: img, onText: () => { if (!first) first = Date.now() - t0; } }),
       wait(90000).then(() => ({ error: 'No answer in 90 seconds.' }))
     ]);
-    if (res.error && !res.text) throw new Error(res.error);
+    if (res.error) throw new Error(res.error); // includes "not signed in", which still comes with text
     return { firstMs: first || Date.now() - t0, totalMs: Date.now() - t0 };
   } finally { sess.close(); }
 }
@@ -1482,6 +1484,7 @@ function liveEmit(e) {
   }
   if (e.type === 'step' && barState.asking) pushBar({ asking: false, question: '' });
   if (e.type === 'delta') pushBar({ message: e.text, asking: false });
+  if (e.type === 'error') pushBar({ message: e.text, asking: false, status: 'Stopped', failed: true });
   emitChat(e);
 }
 const registerLiveHotkey = () => registerShortcut('live', liveReady() ? exp().liveHotkey : '', onLiveHotkey);
@@ -2536,7 +2539,7 @@ function setupIpc() {
       showWindow();
       return { ok: false, error: `No replay called "${rName}".${names.length ? ` Saved ones: ${names.join(', ')}.` : ' Save one from the Live bar after a task finishes.'}` };
     }
-    pushBar({ hadTask: true, running: true, message: '', question: '', asking: false, canSave: false, status: rec ? `Replaying "${rec.name}"…` : 'Looking…' });
+    pushBar({ hadTask: true, running: true, message: '', question: '', asking: false, canSave: false, failed: false, status: rec ? `Replaying "${rec.name}"…` : 'Looking…' });
     chats.addUser(text.trim().slice(0, 2000), { kind: 'control', live: true });
     useChatSession();
     if (liveAgent.session) liveAgent.session.guardFile = bridge.guardFile;
@@ -2553,7 +2556,7 @@ function setupIpc() {
       }
       chats.setSession(bridge.sessionId); send('chats:changed'); send('live:ended');
       // The Live bar stays open for follow-ups (like Skydive); the main window only comes back if it was closed.
-      pushBar({ running: false, asking: false, status: barState.message ? 'Done. Say or type what\'s next.' : 'Ready' });
+      pushBar({ running: false, asking: false, status: barState.failed ? 'Stopped. Fix that, then say or type it again.' : barState.message ? 'Done. Say or type what\'s next.' : 'Ready' });
       if (!barOpen()) showWindow();
     });
     return { ok: true };
@@ -2616,7 +2619,7 @@ function setupIpc() {
     return watchView();
   });
   ipcMain.handle('printer:check-now', async () => { if (!printer || !printer.connected) return { ok: false, error: 'The printer isn\'t connected.' }; await ensureWatchdog().check(); return { ok: true, ...watchView() }; });
-  ipcMain.handle('printer:command', (_e, cmd) => { try { if (!printer) throw new Error('The printer isn\'t set up.'); printer.command(String(cmd)); journal.add('printer', `You pressed ${cmd}`, '', 'info'); return { ok: true }; } catch (err) { return { ok: false, error: err.message }; } });
+  ipcMain.handle('printer:command', (_e, cmd) => { try { if (!printer) throw new Error('The printer isn\'t set up.'); if (String(cmd) === 'pause') violetPausedAt = Date.now(); printer.command(String(cmd)); journal.add('printer', `You pressed ${cmd}`, '', 'info'); return { ok: true }; } catch (err) { return { ok: false, error: err.message }; } });
   // ----- What did I miss? -----
   ipcMain.handle('missed:show', () => ({ ok: showMissed(summarize(journal, lastBack || Date.now() - 12 * 3600000)) }));
   ipcMain.on('missed:open', (e) => { if (missedWin && e.sender === missedWin.webContents) { missedWin.hide(); showWindow(); } });
@@ -3215,7 +3218,7 @@ if (!app.requestSingleInstanceLock()) {
       clipboard, docker, transfer: () => transfer, fleet, reminders: () => reminders, widgets: () => widgets, printerStatus, stats: statsMod,
       runAI: askFromMesh,
       storyAI: askForStory,
-      watch: { view: () => watchView(), check: async () => { if (!printer || !printer.connected) throw new Error('The printer isn\'t connected.'); await ensureWatchdog().check(); }, command: (c) => { if (!printer) throw new Error('The printer isn\'t set up.'); printer.command(c); journal.add('printer', `Phone pressed ${c}`, '', 'info'); } },
+      watch: { view: () => watchView(), check: async () => { if (!printer || !printer.connected) throw new Error('The printer isn\'t connected.'); await ensureWatchdog().check(); }, command: (c) => { if (!printer) throw new Error('The printer isn\'t set up.'); if (c === 'pause') violetPausedAt = Date.now(); printer.command(c); journal.add('printer', `Phone pressed ${c}`, '', 'info'); } },
       replaysList: () => replays().list(),
       webAI: askWithWeb,
       missionAI: runMissionAI,

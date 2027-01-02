@@ -101,7 +101,7 @@ class Labs {
     this.sensors = new Sensors({ file: f('sensors.json'), getSettings: ctx.getSettings, notify, onChange: (v) => ctx.send('sensors:changed', v) });
     // Tank autopilot: heat + light plugs driven by the sensors above (safety rules in tanks.js)
     this.tanks = new TankAutopilot({ file: f('tanks.json'), reading: (id) => this.sensors.live[id] || null, unit: () => this.sensors.unit(),
-      setPlug: (plug, on) => setPlug(plug, on), notify: (t, m, l) => notify(t, m, l), onChange: (v) => ctx.send('tanks:changed', v) });
+      setPlug: (plug, on) => setPlug(plug, on), notify: (t, m, l) => notify(t, m, l), hasSensor: (id) => !!(this.sensors.data.sensors || []).find(x => x.id === id), onChange: (v) => ctx.send('tanks:changed', v) });
     this.tidy = new Tidy({ file: f('tidy.json'), dir: ctx.downloadsDir, getSettings: ctx.getSettings, notify, trash: ctx.trash });
     this.stateFile = f('labs-state.json');
     this.state = { storage: {}, lastRecap: '' };
