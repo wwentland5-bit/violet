@@ -35,6 +35,7 @@
         if (!open || id !== loopId) return;
         const url = URL.createObjectURL(blob);
         await new Promise((r) => { img.onload = img.onerror = r; img.src = url; });
+        img.hidden = false;
         if (lastUrl) URL.revokeObjectURL(lastUrl);
         lastUrl = url;
         errorStreak = 0;
@@ -65,6 +66,7 @@
     open = true;
     app.native({ keepAwake: true });
     showMsg('');
+    img.hidden = true; // no broken-image icon before the first picture arrives
     setStatus('Connecting…');
     try {
       const info = await (await app.api('/api/screen/info')).json();

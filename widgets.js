@@ -16,7 +16,9 @@ const WIDGETS = {
   weather: { name: 'Weather', width: 260, height: 176 },
   notes: { name: 'Notes', width: 260, height: 230 },
   servers: { name: 'Servers', width: 260, height: 210 },
-  brief: { name: 'Morning brief', width: 300, height: 300 }
+  brief: { name: 'Morning brief', width: 300, height: 300 },
+  printer: { name: '3D printer', width: 260, height: 196 },
+  tanks: { name: 'Tanks', width: 260, height: 210 }
 };
 
 const WEATHER_CODES = [
@@ -54,9 +56,11 @@ function parseServers(text) {
 }
 
 class WidgetManager {
-  constructor({ appDir, userDir, getSettings, saveSettings, getTheme, getBrief }) {
+  constructor({ appDir, userDir, getSettings, saveSettings, getTheme, getBrief, getPrinter, getTanks }) {
     this.appDir = appDir;
     this.getBrief = getBrief;
+    this.getPrinter = getPrinter; // () => printer status (main.js printerStatus)
+    this.getTanks = getTanks;     // () => { unit, tanks, sensors }
     this.notesFile = path.join(userDir, 'notes.txt');
     this.getSettings = getSettings;
     this.saveSettings = saveSettings;
@@ -178,7 +182,9 @@ class WidgetManager {
       system: this.windows.system ? 2000 : 0,
       weather: this.windows.weather ? 15 * 60 * 1000 : 0,
       servers: this.windows.servers ? 60 * 1000 : 0,
-      brief: this.windows.brief ? 10 * 60 * 1000 : 0
+      brief: this.windows.brief ? 10 * 60 * 1000 : 0,
+      printer: this.windows.printer ? 5000 : 0,   // cheap: reads the cached MQTT state
+      tanks: this.windows.tanks ? 15000 : 0
     };
     for (const [type, ms] of Object.entries(want)) {
       if (ms && !this.timers[type]) {
@@ -198,6 +204,8 @@ class WidgetManager {
       if (type === 'weather') data = await this.readWeather();
       if (type === 'servers') data = await this.readServers();
       if (type === 'brief') data = this.getBrief ? { ok: true, ...(await this.getBrief()) } : { ok: false, error: 'Starting…' };
+      if (type === 'printer') data = this.getPrinter ? { ok: true, ...(await this.getPrinter()) } : { ok: false, error: 'Starting…' };
+      if (type === 'tanks') data = this.getTanks ? { ok: true, ...(await this.getTanks()) } : { ok: false, error: 'Starting…' };
       if (data) { this.cache[type] = data; this.send(type, 'widget:data', data); }
     } catch (err) {
       const data = { ok: false, error: err.message };

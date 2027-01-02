@@ -3,7 +3,7 @@
 // ============================================================
 const $ = (id) => document.getElementById(id);
 const body = $('body');
-const LABELS = { clock: 'Clock', system: 'System', weather: 'Weather', notes: 'Notes', servers: 'Servers', brief: 'Morning brief' };
+const LABELS = { clock: 'Clock', system: 'System', weather: 'Weather', notes: 'Notes', servers: 'Servers', brief: 'Morning brief', printer: '3D printer', tanks: 'Tanks' };
 let type = null;
 let options = { locked: false, clock24h: false };
 
@@ -124,7 +124,70 @@ function renderBrief(d) {
   body.append(el('div', 'brief-hello', d.hello), list);
 }
 
-const RENDER = { system: renderSystem, weather: renderWeather, servers: renderServers, brief: renderBrief };
+// ---------- 3D printer ----------
+function clockAt(ms) { return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+function renderPrinter(d) {
+  if (!d) { errorView('Connecting…'); return; }
+  if (!d.ok) { errorView(d.error); return; }
+  if (!d.setup) { errorView('Set up your printer in Violet → Settings → Phone & calls.'); return; }
+  body.innerHTML = '';
+  const top = el('div', 'pr-top');
+  top.append(el('span', 'dot' + (d.connected ? (d.state === 'FAILED' || d.errorCode ? ' bad' : ' up') : ''), ''), el('span', 'pr-state', d.stateText || (d.connected ? 'Connected' : 'Offline')));
+  body.append(top);
+  if (d.printing) {
+    body.append(el('div', 'pr-job', d.job || 'Printing'));
+    const pct = Math.max(0, Math.min(100, Math.round(d.percent || 0)));
+    body.append(meter(d.layers ? `Layer ${d.layer}/${d.layers}` : 'Progress', pct, `${pct}%`));
+    if (d.minutesLeft > 0) {
+      const h = Math.floor(d.minutesLeft / 60), m = d.minutesLeft % 60;
+      body.append(el('div', 'pr-eta', `${h ? h + 'h ' : ''}${m}m left · done ${clockAt(d.finishAt)}`));
+    }
+  } else if (!d.connected && d.error) {
+    body.append(el('div', 'err', d.error));
+  } else {
+    body.append(el('div', 'muted', d.connected ? 'Nothing printing.' : 'Waiting for the printer…'));
+  }
+  const temps = [];
+  if (d.nozzle != null) temps.push(`Nozzle ${d.nozzle}°${d.nozzleTarget ? ' → ' + d.nozzleTarget + '°' : ''}`);
+  if (d.bed != null) temps.push(`Bed ${d.bed}°${d.bedTarget ? ' → ' + d.bedTarget + '°' : ''}`);
+  if (temps.length) body.append(el('div', 'pr-temps', temps.join(' · ')));
+}
+
+// ---------- Tanks ----------
+function renderTanks(d) {
+  if (!d) { errorView('Reading…'); return; }
+  if (!d.ok) { errorView(d.error); return; }
+  const tanks = d.tanks || [], sensors = d.sensors || [];
+  if (!tanks.length && !sensors.length) { errorView('Add a sensor or tank in Violet → Settings → Tools.'); return; }
+  body.innerHTML = '';
+  const list = el('div', 'tk-list');
+  const shown = new Set();
+  for (const t of tanks) {
+    const s = sensors.find(x => x.id === t.sensor);
+    if (s) shown.add(s.id);
+    list.append(tankRow(t.name, s, d.unit, t));
+  }
+  for (const s of sensors) if (!shown.has(s.id)) list.append(tankRow(s.name, s, d.unit, null));
+  body.append(list);
+}
+function tankRow(name, s, unit, t) {
+  const row = el('div', 'tk');
+  const bad = s && (s.problems && s.problems.length || (s.error && !s.at));
+  if (bad) row.classList.add('bad');
+  const left = el('div', 'tk-left');
+  left.append(el('div', 'name', name));
+  const sub = [];
+  if (bad) sub.push('⚠️ ' + (s.problems && s.problems.length ? s.problems[0] : 'Sensor not answering')); // the warning goes first so it never gets cut off
+  else if (t) { sub.push(!t.on ? 'Autopilot off' : t.heat == null ? 'Starting…' : t.heat ? '🔥 Heat' : 'Heat off'); if (t.on && t.light != null) sub.push(t.light ? '💡 Light' : 'Light off'); }
+  left.append(el('div', 'tk-sub', sub.join(' · ') || ' '));
+  const temp = el('div', 'tk-temp', s && s.temp != null ? `${s.temp}°` : '—');
+  if (s && s.hum != null) temp.append(el('small', '', ` ${s.hum}%`));
+  row.title = t && t.why ? t.why : '';
+  row.append(left, temp);
+  return row;
+}
+
+const RENDER = { system: renderSystem, weather: renderWeather, servers: renderServers, brief: renderBrief, printer: renderPrinter, tanks: renderTanks };
 
 // ---------- Drag the widget window ----------
 // Pointer capture keeps the moves coming even when the pointer leaves the
@@ -163,7 +226,7 @@ async function init() {
   $('label').textContent = LABELS[type] || type;
   window.applyThemeColors(d.theme);
   applyOptions(d.options);
-  $('btn-refresh').hidden = !['weather', 'servers', 'brief'].includes(type);
+  $('btn-refresh').hidden = !['weather', 'servers', 'brief', 'printer', 'tanks'].includes(type);
 
   if (type === 'clock') startClock();
   else if (type === 'notes') startNotes(d.notes);

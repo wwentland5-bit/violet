@@ -10,7 +10,8 @@
   }
   window.missed.onCard((c) => {
     $('m-title').textContent = c.title || 'While you were away';
-    $('m-away').textContent = c.away ? `You were away ${c.away}${c.alerts ? ` · ${c.alerts} need${c.alerts === 1 ? 's' : ''} a look` : ''}` : '';
+    const needs = c.alerts ? ` · ${c.alerts} need${c.alerts === 1 ? 's' : ''} a look` : '';
+    $('m-away').textContent = c.note ? `${c.note}${needs}` : c.away ? `You were away ${c.away}${needs}` : '';
     const list = $('m-list'); list.textContent = '';
     for (const it of c.items || []) {
       const li = document.createElement('li');

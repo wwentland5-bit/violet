@@ -161,7 +161,8 @@ html { background: var(--bg); }
 body { background: transparent; }
 .phone-bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: var(--bg); }
 .phone-bg i, .phone-bg b { position: absolute; display: block; pointer-events: none; }
-.pair, .chat, .screen { position: relative; z-index: 1; }
+.pair, .chat { position: relative; z-index: 1; }
+.screen { z-index: 1; } /* stays position: fixed (full screen), or it collapses when there's no picture yet */
 .top { background: color-mix(in srgb, var(--bg) 82%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 .composer { background: color-mix(in srgb, var(--bg) 88%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
 .bg-paused .phone-bg i, .bg-paused .phone-bg b { animation-play-state: paused !important; }

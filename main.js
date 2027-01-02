@@ -195,7 +195,9 @@ const DEFAULT_SETTINGS = {
     weather: { enabled: false },
     notes: { enabled: false },
     servers: { enabled: false },
-    brief: { enabled: false }
+    brief: { enabled: false },
+    printer: { enabled: false },
+    tanks: { enabled: false }
   },
   widgetsOnTop: false,     // false = they sit on the desktop behind your windows
   widgetsLocked: false,
@@ -2161,7 +2163,7 @@ function askFromMesh(question, who) {
 }
 /** Tell the user: notification on this computer + their phone (ntfy) */
 function routineNotify(r, title, message, level) {
-  journal.add('alert', title, message, level === 'alert' ? 'alert' : 'info');
+  if (!r || r.id !== 'replay') journal.add('alert', title, message, level === 'alert' ? 'alert' : 'info'); // replays note themselves (no double entries)
   try { if (Notification.isSupported()) new Notification({ title: `Violet: ${title}`, body: String(message).slice(0, 240), icon: path.join(__dirname, 'assets', 'icon.png') }).show(); } catch { /* fine */ }
   if (settings.ntfyTopic) {
     ntfyPush(settings.ntfyServer, settings.ntfyTopic, title, message, { priority: level === 'alert' ? 4 : 3, tags: [level === 'alert' ? 'warning' : level === 'good' ? 'white_check_mark' : 'sparkles'] })
@@ -2621,7 +2623,12 @@ function setupIpc() {
   ipcMain.handle('printer:check-now', async () => { if (!printer || !printer.connected) return { ok: false, error: 'The printer isn\'t connected.' }; await ensureWatchdog().check(); return { ok: true, ...watchView() }; });
   ipcMain.handle('printer:command', (_e, cmd) => { try { if (!printer) throw new Error('The printer isn\'t set up.'); if (String(cmd) === 'pause') violetPausedAt = Date.now(); printer.command(String(cmd)); journal.add('printer', `You pressed ${cmd}`, '', 'info'); return { ok: true }; } catch (err) { return { ok: false, error: err.message }; } });
   // ----- What did I miss? -----
-  ipcMain.handle('missed:show', () => ({ ok: showMissed(summarize(journal, lastBack || Date.now() - 12 * 3600000)) }));
+  ipcMain.handle('missed:show', () => {
+    // On demand: you weren't "away", so say what span it covers instead
+    const card = summarize(journal, lastBack || Date.now() - 12 * 3600000);
+    if (card) { card.title = 'Recent'; card.note = lastBack ? 'Since you came back' : 'The last 12 hours'; }
+    return { ok: showMissed(card) };
+  });
   ipcMain.on('missed:open', (e) => { if (missedWin && e.sender === missedWin.webContents) { missedWin.hide(); showWindow(); } });
   ipcMain.on('missed:close', (e) => { if (missedWin && e.sender === missedWin.webContents) missedWin.hide(); });
   ipcMain.on('missed:size', (e, h) => { if (missedWin && e.sender === missedWin.webContents) { const b = missedWin.getBounds(); missedWin.setBounds({ ...b, height: Math.max(80, Math.min(520, Math.round(Number(h) || 200))) }); } });
@@ -3326,7 +3333,9 @@ if (!app.requestSingleInstanceLock()) {
       getSettings: () => settings,
       saveSettings,
       getTheme: getActiveTheme,
-      getBrief: () => labs ? labs.brief() : null
+      getBrief: () => labs ? labs.brief() : null,
+      getPrinter: () => printerStatus(),
+      getTanks: () => labs && labs.tanks ? { ...labs.tanks.view(), sensors: labs.sensors.view().sensors.map(x => ({ id: x.id, name: x.name, temp: x.temp, hum: x.hum, at: x.at, error: x.error, problems: x.problems })) } : { tanks: [], sensors: [] }
     });
 
     setupIpc();

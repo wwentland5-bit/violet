@@ -83,3 +83,22 @@ button { cursor: pointer; }
 .brief-list { display: grid; gap: 6px; overflow: auto; max-height: 230px; }
 .brief-row { display: grid; grid-template-columns: 20px 1fr; gap: 6px; font-size: 12px; line-height: 1.35; }
 .brief-row.alert .brief-text { color: #f5c26b; }
+
+/* 3D printer */
+.pr-top { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.pr-top .dot, .tk .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.pr-top .dot.up { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+.pr-top .dot.bad { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+.pr-job { font-size: 12.5px; margin: 8px 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-eta { font-size: 12px; color: var(--muted); margin-top: -2px; }
+.pr-temps { font-size: 11px; color: var(--muted); margin-top: 8px; font-variant-numeric: tabular-nums; }
+
+/* Tanks */
+.tk-list { display: flex; flex-direction: column; gap: 6px; max-height: 160px; overflow-y: auto; }
+.tk { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 10px; background: var(--surface); }
+.tk.bad { background: rgba(239,68,68,0.14); }
+.tk-left { flex: 1; min-width: 0; }
+.tk .name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tk-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tk-temp { font-size: 22px; font-weight: 300; font-variant-numeric: tabular-nums; }
+.tk-temp small { font-size: 11px; color: var(--muted); }
